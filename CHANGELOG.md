@@ -19,6 +19,10 @@
 - `consumeDispatch` 支持 `fatal`：会话已建但投递前被拦下时**丢弃派单文件**，
   否则每个 tick 都会再建一个空会话（一单变多单）。
 - 测试 192 → 204 全绿（新增 `dispatch-permission.test.mjs` 9 条 + 设置/客户端/派单消费补测）。
+- 新增 `npm run verify:live`（`scripts/verify-live-plugin.cjs`）：重启后自动找 Desktop 宿主端口，
+  读 `/fangcun/health.json`，核对「版本 = package.json、7 板子 + 6 记忆工具在场、permissionResolved 字段在」；
+  非零退出 = 这一版没进运行进程。**重启前实测它会红**（跑的是 0.7.8、只有 7 个工具）——
+  这条命令就是为「重启了但没换血」准备的。
 - ⚠ 0.7.8 变更记录里「权限档就是 Agent 预设档」这句是错的，以此条为准。
 - ⚠ 依赖 DSH `permissionPresets` 服务；老宿主没有它时：留空照常派单，显式设了则**拒绝派单**并说明原因。
 
