@@ -105,7 +105,7 @@ test('① 校验：只收认识的键、字符串、绝对数据根、Windows �
   assert.equal(validateSettingsPatch({ dispatchEnabled: true }).ok, false)
   assert.equal(validateSettingsPatch({ dispatchCooldownSec: '45' }).ok, false)
 
-  // 2026-11-24（暮雨第 3 条）：**派单权限档走宿主设置**（它是 Loader 行的 config，
+  // 2026-11-24（暮雨第 3 条）：**派单工具档走宿主设置**（它是 Loader 行的 config，
   // 与另外三项同源），别把它误当成派单四项写进共享 JSON —— 那会让"谁说了算"变成两套。
   assert.equal(validateSettingsPatch({ dispatchPreset: 'standard' }).ok, true)
   assert.equal(validateSettingsPatch({ dispatchPreset: '' }).ok, true, '留空 = 清除覆盖（跟宿主默认档）')
@@ -114,16 +114,24 @@ test('① 校验：只收认识的键、字符串、绝对数据根、Windows �
     validateSettingsPatch({ dispatchPreset: 'x'.repeat(SETTINGS_FIELDS.dispatchPreset + 1) }).ok,
     false, '超长档名直接拒（截断会悄悄改错一个档）',
   )
+  // 2026-11-25：**权限档**（sandbox + 审批）与工具档是两个字段，规则同源但不许合并。
+  assert.equal(validateSettingsPatch({ dispatchPermission: 'workspace-write' }).ok, true)
+  assert.equal(validateSettingsPatch({ dispatchPermission: '' }).ok, true, '留空 = 跟宿主默认权限')
+  assert.equal(validateSettingsPatch({ dispatchPermission: 'a\nb' }).ok, false, '换行不许进档名')
+  assert.equal(
+    validateSettingsPatch({ dispatchPermission: 'x'.repeat(SETTINGS_FIELDS.dispatchPermission + 1) }).ok,
+    false, '超长权限档名直接拒（截断会悄悄改错一个档）',
+  )
 })
 
 test('② 归一 / 合并：空值删掉覆盖，不把"没设置"变成显式空值', () => {
   // 2026-11-24（暮雨第 3 条）：第 4 个字段 `dispatchPreset`（派单会话用哪个 Agent 预设档
-  // = 派单任务的默认权限）。留空 = 跟宿主默认档走。
+  // = 工具面）。2026-11-25 增第 5 个 `dispatchPermission`（权限档 sandbox+审批）。留空都 = 跟宿主默认。
   assert.deepEqual(normalizeSettings({ dataDir: ' C:\\a ', weird: 1 }), {
-    dataDir: 'C:\\a', pipePath: '', project: '', dispatchPreset: '',
+    dataDir: 'C:\\a', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '',
   })
   assert.deepEqual(normalizeSettings(null), {
-    dataDir: '', pipePath: '', project: '', dispatchPreset: '',
+    dataDir: '', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '',
   })
   assert.deepEqual(
     mergeSettings({ dataDir: 'C:\\a', pipePath: '\\\\.\\pipe\\x', legacy: 1 }, { dataDir: '', project: 'p' }),
@@ -162,11 +170,14 @@ test('③ 优先级：设置 > 环境变量 > 自动探测', () => {
       dataDir: dir,
       pipePath: '\\\\.\\pipe\\dsh-fangcun-config-test',
       project: 'cfg-project',
-      // 2026-11-24：没设派单权限档 = 跟宿主默认走
+      // 2026-11-24：没设派单工具档 = 跟宿主默认走
       dispatchPreset: '',
+      // 2026-11-25：没设派单权限档 = 跟宿主默认权限走
+      dispatchPermission: '',
     })
     assert.equal(health.settings.overridden.dataDir, true)
     assert.equal(health.settings.overridden.dispatchPreset, false)
+    assert.equal(health.settings.overridden.dispatchPermission, false)
   } finally {
     mod.default.apply(makeRoot(), {})
     fs.rmSync(dir, { recursive: true, force: true })
@@ -225,7 +236,7 @@ test('④ 设置路由：GET 说清能不能写；PUT 只收本机同源，脏�
   assert.equal(cleared.status, 200)
   assert.deepEqual(saved, { legacy: 1 }, '空字符串必须删键，不是写成空覆盖')
   assert.deepEqual(cleared.json.values, {
-    dataDir: '', pipePath: '', project: '', dispatchPreset: '',
+    dataDir: '', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '',
   })
 
   // 2026-11-19 真机：三项都空时点「保存」，profile 被重写了一遍、UI 却说"会重启一次"，
@@ -326,10 +337,12 @@ test('⑦ 派单四项：只改它们时不需要 configEditor，写共享文件
 //  （当前默认为工作区内修改）？会不会太困难？不做在方寸内部是因为这是DSH侧设置。」
 //
 // 答案：能做，而且**不用碰 DSH 的 Agent 预设本体**
-// （暮雨原话「DSH的Agent预设太复杂，别去碰它」）——
-// 派单会话的权限就是它的 Agent 预设档（agentPreset），
-// 插件只需要决定"这一单用哪一档"。
-test('⑬ 派单权限档：用户设的那一档真的会用（不是只显示在设置页）', async () => {
+// （暮雨原话「DSH的Agent预设太复杂，别去碰它」）。
+//
+// ⚠ 2026-11-25 订正：**Agent 预设档不是权限档**。前者只决定挂哪些工具，
+// 后者（sandbox + 审批）由 DSH `permissionPresets` 管。这一组钉工具档的读写；
+// 权限档"真的会用"在 `dispatch-permission.test.mjs`。
+test('⑬ 派单工具档：用户设的那一档真的会用（不是只显示在设置页）', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-preset-'))
   try {
     // 先设一个**非默认**的档，证明"用户设的"压过"宿主默认"
@@ -349,6 +362,20 @@ test('⑬ 派单权限档：用户设的那一档真的会用（不是只显示�
     mod.default.apply(makeRoot(), {})
     fs.rmSync(forumSafe(dir), { recursive: true, force: true })
   }
+})
+
+test('⑬b 派单权限档：与工具档分开读写，留空 = 跟宿主默认权限', () => {
+  mod.default.apply(makeRoot(), { dispatchPreset: 'standard', dispatchPermission: 'workspace-write' })
+  const health = mod.collectHealth({})
+  assert.equal(health.settings.values.dispatchPreset, 'standard')
+  assert.equal(health.settings.values.dispatchPermission, 'workspace-write')
+  assert.equal(health.settings.overridden.dispatchPermission, true)
+  // 两个字段互不覆盖：只清权限档，工具档还在
+  mod.default.apply(makeRoot(), { dispatchPreset: 'standard' })
+  const back = mod.collectHealth({})
+  assert.equal(back.settings.values.dispatchPreset, 'standard')
+  assert.equal(back.settings.values.dispatchPermission, '')
+  assert.equal(back.settings.overridden.dispatchPermission, false)
 })
 
 /** mkdtemp 的目录名里不会有路径分隔符，直接给回去；这里只是让上面那行读起来不吓人 */

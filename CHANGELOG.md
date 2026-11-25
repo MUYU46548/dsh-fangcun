@@ -1,5 +1,27 @@
 # 变更记录
 
+## 0.7.11（2026-11-25）· 派单权限档：把「权限」与「工具档」拆开
+
+> 病根：0.7.8 把 **Agent 预设档（agentPreset）说成了权限档**，用户在设置页改了
+> 「派单权限」，sandbox 与审批**一点没变** —— 而界面上看不出来（又是一句假话）。
+> DSH 的权限档实际由 `permissionPresets` 服务管（sandbox + approval 两个旋钮）。
+
+- **设置拆成两个字段**：`dispatchPreset`（Agent 预设 / 工具面）与
+  `dispatchPermission`（权限档：sandbox + 审批）。设置页分别显示，文案写明前者**不改**权限。
+- **新增真正生效的 `dispatchPermission`**：派单建会话后、**投递第一条消息之前**，
+  调 `permissionPresets.set(session, name)`，再 `current(session)` **读回核对**；
+  读回不一致 / 宿主没有服务 / 没有 `current()` → 这一单**不投递**（`fatal`，不拿错的权限跑）。
+- 留空 = 跟宿主默认权限，**不碰**宿主设置、不猜。
+- `health.dispatch` 新增 `permissionResolved` / `permissionNote` / `permission`；
+  每次派单成功往 `audit.jsonl` 落 `permission` + `permissionResolved`（与工具档分开留痕）。
+- 客户端：设置页两格（工具档 / 权限档）+ 宿主可选权限档列表；状态区新增「权限档」一行；
+  `permissionLabel` 三种状态分开说（已生效 / 没应用、这单不会投递 / 跟宿主默认）。
+- `consumeDispatch` 支持 `fatal`：会话已建但投递前被拦下时**丢弃派单文件**，
+  否则每个 tick 都会再建一个空会话（一单变多单）。
+- 测试 192 → 204 全绿（新增 `dispatch-permission.test.mjs` 9 条 + 设置/客户端/派单消费补测）。
+- ⚠ 0.7.8 变更记录里「权限档就是 Agent 预设档」这句是错的，以此条为准。
+- ⚠ 依赖 DSH `permissionPresets` 服务；老宿主没有它时：留空照常派单，显式设了则**拒绝派单**并说明原因。
+
 ## 0.7.10（2026-11-25）· 收尾自检 + 记忆整理包入口
 
 > 用户 2026-11-25 问卷 S3=A / S4=B / S5=C（P16.2）。**如实说**：DSH 没有「会话结束后再跑一次模型」的记忆抽取钩子

@@ -147,6 +147,18 @@ test('⑥ open 抛异常也不外泄（派单不该拖垮记账与挂件）', as
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test('⑥b fatal = 重试也不会好：会话已建但投递前被权限档拦下，必须丢文件而不是每拍再建空会话', async () => {
+  const dir = tmpData()
+  const f = writeDispatch(dir)
+  const r = await consumeDispatch(listDispatches(dir)[0], async () => ({
+    ok: false, fatal: true, sessionId: 'session-x', error: '派单权限没应用',
+  }))
+  assert.equal(r.ok, false)
+  assert.match(r.error, /权限/)
+  assert.ok(!fs.existsSync(f), 'fatal 还留着文件 → 下一个 tick 又建一个空会话（一单变多单）')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test('⑦ 投给会话的第一条消息：带上下文 + 明说缺哪几节 + 点名写口与两道锁', () => {
   const text = dispatchPrompt({
     project: 'sitian',

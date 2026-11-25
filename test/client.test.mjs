@@ -37,6 +37,7 @@ test('② 模块格式：__ModuleLoader__.load + id 等于包名 + 工厂返回 
   assert.match(src, /return \{[^}]*\binject: \['slots'\]/, '工厂必须声明 inject: [\'slots\']')
   assert.match(src, /return \{[^}]*\bapply\b/, '工厂必须返回 apply')
   assert.match(src, /return \{[^}]*presetLabel\b/, 'presetLabel 必须可被测试直接调用（不许埋在闭包里）')
+  assert.match(src, /return \{[^}]*permissionLabel\b/, 'permissionLabel 同样必须可被测试直接调用')
   assert.doesNotMatch(src, /^\s*import\s/m, '浏览器侧模块不许用 ESM import')
   assert.doesNotMatch(src, /from\s+['"]node:/, '不许碰 Node 内置模块')
   assert.doesNotMatch(src, /document\.body\.appendChild|document\.body\.append\(/, '不许往 body 塞第二个应用')
@@ -163,4 +164,59 @@ test('⑤ presetLabel 真跑：三种状态各说各的话，空手必须说出�
     /style:\s*styles\.value\s*\}\s*,\s*presetLabel\(/,
     '工具档那一行必须真的渲染 presetLabel(...) 的结果 —— 只拿去当条件判断 = 算了却不显示',
   )
+})
+
+/**
+ * 2026-11-25：权限档与工具档**分开说**。
+ * 之前把 agentPreset 叫"权限"，用户改了设置、sandbox/审批一点没变 —— 界面上还看不出来。
+ * 这组钉：设了且读回一致 → 说档名；设了但没应用 → **明说这一单不会投递**；
+ * 没设（跟宿主默认）→ 说"跟宿主默认权限档"；没字段 → 不渲染。
+ */
+test('⑥ permissionLabel 真跑 + 渲染位置守卫（权限档不是工具档）', () => {
+  let def = null
+  const fakeWindow = {
+    __ModuleLoader__: { load(d) { def = d } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    open() {},
+  }
+  new Function('window', 'fetch', src)(fakeWindow, async () => ({}))
+  const mod = def.factory(() => ({
+    createElement: () => ({}), useState: (v) => [v, () => {}], useEffect() {}, useRef: (v) => ({ current: v }),
+  }))
+  assert.equal(typeof mod.permissionLabel, 'function', 'permissionLabel 必须导出才能被真跑断言')
+
+  const configured = { configured: 'workspace-write', followsHostDefault: false }
+  const okText = mod.permissionLabel({
+    permissionResolved: true, permissionNote: 'permissionPreset=workspace-write', permission: configured,
+  })
+  assert.match(okText, /workspace-write/, '设了哪一档必须看得见')
+
+  const badText = mod.permissionLabel({
+    permissionResolved: false, permissionNote: '读回却是 danger-full-access', permission: configured,
+  })
+  assert.match(badText, /danger-full-access/, '要带原因')
+  assert.match(badText, /不会投递/, '没应用成功必须明说这一单不跑，不许写"派单成功"')
+
+  const follow = mod.permissionLabel({ permissionResolved: true, permission: { configured: '', followsHostDefault: true } })
+  assert.match(follow, /宿主默认/, '留空 = 跟宿主默认，也要说清')
+
+  // 还没派过单（null）不许当成失败 —— 那是假警报，会把用户吓成"设置坏了"
+  const pending = mod.permissionLabel({
+    permissionResolved: null, permission: { configured: 'workspace-write', followsHostDefault: false },
+  })
+  assert.match(pending, /还没派过单/)
+  assert.doesNotMatch(pending, /不会投递/)
+
+  assert.equal(mod.permissionLabel({}), '', '没有字段不渲染')
+  assert.equal(mod.permissionLabel(null), '', 'null 不许炸')
+
+  // 源码守卫：权限档那一行也必须真的渲染结果（和工具档同一条教训）
+  assert.match(
+    src,
+    /style:\s*styles\.value\s*\}\s*,\s*permissionLabel\(/,
+    '权限档那一行必须真的渲染 permissionLabel(...) 的结果',
+  )
+  // 设置页两个字段必须分开（同一个 input 既叫工具档又叫权限档 = 又回到"说成一件"）
+  assert.match(src, /setField\('dispatchPreset'/, '工具档输入框必须在')
+  assert.match(src, /setField\('dispatchPermission'/, '权限档输入框必须在')
 })

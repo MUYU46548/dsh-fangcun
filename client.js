@@ -187,13 +187,38 @@ window.__ModuleLoader__.load({
       return ''
     }
 
+    /**
+     * 2026-11-25：**这一单的权限档**（sandbox + 审批）——与工具档分开说。
+     * 三种状态：true = 用户显式设的那一档已生效；false = 设了但没应用（这单不会投递）；
+     * 没字段/没配 = 跟宿主默认（返回空串，不编一行）。
+     */
+    function permissionLabel(dispatch) {
+      if (!dispatch) return ''
+      const note = String(dispatch.permissionNote || '')
+      const configured = String(dispatch.permission && dispatch.permission.configured || '').trim()
+      // 留空 = 跟宿主默认：这一单没有"应用了哪一档"可报，别拿默认档名冒充用户设置。
+      if (dispatch.permission && dispatch.permission.followsHostDefault === true && !configured) {
+        return '跟宿主默认权限档'
+      }
+      if (dispatch.permissionResolved === true) {
+        return note || '已应用设置页指定的权限档'
+      }
+      if (dispatch.permissionResolved === false) {
+        if (!configured) return ''
+        return (note ? note + ' —— ' : '') + '⚠ 权限档没应用，这一单不会投递'
+      }
+      // null / 没这个字段 = 还没派过单：**不许**当成失败（那是假警报），也不编"已生效"。
+      if (configured) return '已设权限档 ' + configured + '（还没派过单）'
+      return ''
+    }
+
     function Section() {
       const [health, setHealth] = useState(null)
       const [settings, setSettings] = useState(null)
       const [tasks, setTasks] = useState(null)
       const [draft, setDraft] = useState({
         dataDir: '', pipePath: '', project: '',
-        dispatchPreset: '',
+        dispatchPreset: '', dispatchPermission: '',
         dispatchEnabled: false, dispatchCooldownSec: '', dispatchDailyCap: '', dispatchConcurrency: '',
       })
       const [widget, setWidget] = useState(readWidgetState)
@@ -210,8 +235,10 @@ window.__ModuleLoader__.load({
             dataDir: body.values.dataDir || '',
             pipePath: body.values.pipePath || '',
             project: body.values.project || '',
-            // 2026-11-24（暮雨第 3 条）：派单会话的权限档
+            // 2026-11-24（暮雨第 3 条）：派单会话的工具档（Agent 预设）
             dispatchPreset: (body.dispatchPreset && body.dispatchPreset.configured) || '',
+            // 2026-11-25：派单会话的权限档（sandbox + 审批）—— 与工具档**分开两个字段**
+            dispatchPermission: (body.dispatchPermission && body.dispatchPermission.configured) || '',
             // 派单四项的真身在 body.dispatch（与方寸设置页同一个文件）
             dispatchEnabled: d ? d.enabled === true : false,
             dispatchCooldownSec: d ? String(d.cooldownSec === undefined ? '' : d.cooldownSec) : '',
@@ -267,6 +294,7 @@ window.__ModuleLoader__.load({
             pipePath: body.values.pipePath || '',
             project: body.values.project || '',
             dispatchPreset: (body.dispatchPreset && body.dispatchPreset.configured) || '',
+            dispatchPermission: (body.dispatchPermission && body.dispatchPermission.configured) || '',
             dispatchEnabled: d ? d.enabled === true : false,
             dispatchCooldownSec: d ? String(d.cooldownSec === undefined ? '' : d.cooldownSec) : '',
             dispatchDailyCap: d ? String(d.dailyCap === undefined ? '' : d.dailyCap) : '',
@@ -399,6 +427,15 @@ window.__ModuleLoader__.load({
               h('span', { style: styles.value }, presetLabel(health.dispatch)),
             )
             : null,
+          // 2026-11-25：权限档单独一行 —— 工具档对了不代表权限对了（之前把两者说成一件）。
+          permissionLabel(health && health.dispatch)
+            ? h(
+              'div',
+              { style: styles.row },
+              h('span', { style: styles.label }, '权限档'),
+              h('span', { style: styles.value }, permissionLabel(health.dispatch)),
+            )
+            : null,
           link && link.hint ? h('div', { style: styles.dim }, link.hint) : null,
           boardUrl
             ? h(
@@ -452,12 +489,12 @@ window.__ModuleLoader__.load({
           // 2026-11-24（暮雨第 3 条）：「能不能增加一个设置选项，可以让用户更改
           // 派单任务的默认权限（当前默认为工作区内修改）？」
           //
-          // 能 —— 权限档就是 Agent 预设档（agentPreset）。所以这里让用户填档名，
-          // 而不是去改 DSH 的 Agent 预设本体（暮雨：「DSH的Agent预设太复杂，别去碰它」）。
+          // ⚠ 2026-11-25 订正：Agent 预设档（agentPreset）决定的是**工具面**，
+          // 它不改 sandbox / 审批 —— 把它叫"权限"是一句假话。两件事分两格填。
           h(
             'div',
             { style: styles.row },
-            h('span', { style: styles.label }, '派单权限'),
+            h('span', { style: styles.label }, '派单工具档'),
             h('input', {
               style: styles.input,
               value: draft.dispatchPreset,
@@ -466,9 +503,36 @@ window.__ModuleLoader__.load({
             }),
           ),
           h('div', { style: styles.dim },
-            '派单会话用哪个 Agent 预设档 —— 这决定它挂哪些工具（含文件/终端写权限）。'
-            + '留空 = 跟 DSH 当前默认档一致；填了就用那一档。'
-            + '⚠ DSH 的 Agent 预设本体不会被改动，这里只决定"派单开出来的会话用哪一档"。'),
+            'Agent 预设档 —— 决定派单会话挂哪些工具（文件 / 终端）。'
+            + '留空 = 跟 DSH 当前默认档一致；⚠ 它**不改** sandbox 与审批，权限看下一格。'),
+          // 2026-11-25：真正的权限档（sandbox + 审批），DSH `permissionPresets` 的名字。
+          h(
+            'div',
+            { style: styles.row },
+            h('span', { style: styles.label }, '派单权限档'),
+            h('input', {
+              style: styles.input,
+              value: draft.dispatchPermission,
+              placeholder: '留空 = 跟宿主默认权限（推荐）',
+              onChange: (e) => setField('dispatchPermission', e.target.value),
+            }),
+          ),
+          h('div', { style: styles.dim },
+            '权限档 = sandbox 模式 + 审批策略。出厂两档：workspace-write（只改工作区，审批 ask —— 没人点会停下）/ '
+            + 'danger-full-access（满权，不弹审批）。留空 = 跟宿主默认；填了必须被宿主接受并读回一致，否则这一单**不派**。'),
+          (() => {
+            const dp = settings && settings.dispatchPermission
+            if (!dp) return null
+            if (dp.availableKnown === false) {
+              return h('div', { style: styles.dim },
+                '宿主没有 permissionPresets 服务：这一格填了也不会生效（留空即可）。')
+            }
+            const names = Array.isArray(dp.available) ? dp.available : []
+            if (!names.length) return null
+            return h('div', { style: styles.dim },
+              '宿主可选：' + names.join(' / ')
+              + (dp.hostDefault ? '（当前默认：' + dp.hostDefault + '）' : ''))
+          })(),
           h('div', { style: styles.dim }, writable
             ? '保存后写进 DSH profile，插件会重启一次让新配置生效。'
             : (settings && settings.error) || '设置不可写（宿主没有 configEditor 服务）。'),
@@ -480,7 +544,7 @@ window.__ModuleLoader__.load({
               disabled: busy || !writable,
               onClick: () => { void save({
                 dataDir: draft.dataDir, pipePath: draft.pipePath, project: draft.project,
-                dispatchPreset: draft.dispatchPreset,
+                dispatchPreset: draft.dispatchPreset, dispatchPermission: draft.dispatchPermission,
                 dispatchEnabled: draft.dispatchEnabled, dispatchCooldownSec: draft.dispatchCooldownSec,
                 dispatchDailyCap: draft.dispatchDailyCap, dispatchConcurrency: draft.dispatchConcurrency,
               }) },
@@ -490,6 +554,8 @@ window.__ModuleLoader__.load({
               disabled: busy || !writable,
               onClick: () => { void save({
                 dataDir: '', pipePath: '', project: '',
+                // 两个派单档也恢复"跟宿主默认"（空串 = 删掉覆盖）
+                dispatchPreset: '', dispatchPermission: '',
                 // 派单四项「恢复默认」= 出厂值（关 / 30 秒 / 3 / 1）
                 dispatchEnabled: false, dispatchCooldownSec: '30',
                 dispatchDailyCap: '3', dispatchConcurrency: '1',
@@ -620,10 +686,10 @@ window.__ModuleLoader__.load({
       })
     }
 
-    // `presetLabel` 与 `dispatchReasonLabel` 一起导出，纯粹是为了**能被真跑断言**：
-    // 它们决定「这一单到底能不能干活」这句话怎么给人看，
+    // `presetLabel` / `permissionLabel` 与 `dispatchReasonLabel` 一起导出，纯粹是为了**能被真跑断言**：
+    // 它们决定「这一单到底能不能干活 / 权限对不对」这句话怎么给人看，
     // 而之前 `presetResolved` 写进 health 却零渲染，正是"写了没接线"。
     // 导出不影响 `inject/apply` 契约（宿主只读这两个键）。
-    return { inject: ['slots'], apply, presetLabel, dispatchReasonLabel }
+    return { inject: ['slots'], apply, presetLabel, permissionLabel, dispatchReasonLabel }
   },
 })
