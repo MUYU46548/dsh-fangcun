@@ -263,6 +263,16 @@ test('③ writeCallOf：参数不全就抛，绝不猜；只放模型真给了�
   assert.deepEqual(writeCallOf({ action: 'update', id: 'c1', tags: ['x'] }), {
     tool: 'update_task', args: { id: 'c1', fields: { tags: ['x'] } },
   })
+
+  // 2026-11-26：定向规划的备忘靠 `type: plan-memo` 认，create/update 都必须转发
+  assert.deepEqual(
+    writeCallOf({ action: 'create', title: '[规划·定向] p · x · 2026-11-26', type: 'plan-memo', tags: ['规划备忘'] }),
+    { tool: 'create_task', args: { title: '[规划·定向] p · x · 2026-11-26', type: 'plan-memo', tags: ['规划备忘'] } },
+    'create 必须转发 type（否则备忘被当普通任务，进任务列表）',
+  )
+  assert.deepEqual(writeCallOf({ action: 'update', id: 'c1', type: 'plan-memo' }), {
+    tool: 'update_task', args: { id: 'c1', fields: { type: 'plan-memo' } },
+  })
 })
 
 test('③b 闸门：完成 / 驳回 是用户签字，agent 不许设（第一道锁）', () => {

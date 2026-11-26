@@ -16,7 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   appendDispatchAudit, checkDispatchLimits, canonicalDispatch, consumeDispatch, dispatchDirOf,
-  dispatchPrompt, listDispatches, parseDispatch, projectRepoOf, readDispatchAudit,
+  dispatchPrompt, listDispatches, parseDispatch, parsePlanMarker, projectRepoOf, readDispatchAudit,
   readDispatchSecret, resolveDispatchSecret, signDispatch, verifyDispatchSignature,
 } from '../lib/dispatch.js'
 import { resolveDispatchPreset } from '../lib/index.js'
@@ -231,6 +231,70 @@ test('⑫ 两种派单的正文都原样带上（不许因为换用途把上下�
     const text = dispatchPrompt({ project: 'sitian', kind, body: '使命：世界观地图可视化' })
     assert.match(text, /使命：世界观地图可视化/, kind + ' 派单丢了正文')
   }
+})
+
+// ── 规划模式标记（2026-11-26 · 用户三问之后）────────────────────────────
+//
+// 用户拍板：定向要有「规划备忘」；全项目没澄清卷先出卷；全项目产物逐格提成。
+// 模式写在正文注释里（签名头不动），插件读出来剥掉，再按模式收窄。
+
+test('⑫a fc-plan 标记：读得出 mode / focus，并且从投给会话的正文里剥掉', () => {
+  const body = [
+    '<!-- fc-plan v1',
+    'mode: targeted',
+    'focus: 只规划记忆系统',
+    '-->',
+    '',
+    '【方寸 · 定向规划】只规划：只规划记忆系统',
+  ].join('\n')
+  const m = parsePlanMarker(body)
+  assert.equal(m.present, true)
+  assert.equal(m.mode, 'targeted')
+  assert.equal(m.focus, '只规划记忆系统')
+  assert.ok(!m.body.includes('fc-plan'), '标记必须被剥掉，不能原样喂给模型')
+  assert.match(m.body, /【方寸 · 定向规划】/, '任务书正文要保留')
+
+  const text = dispatchPrompt({ project: 'fangcun-base', kind: 'plan', body })
+  assert.match(text, /【方寸 · 定向规划】/)
+  assert.ok(!text.includes('fc-plan'), '会话里不该再出现标记')
+  assert.match(text, /不要建阶段卡/, '定向的落地方式必须说清：不建阶段卡')
+  assert.match(text, /plan-memo|规划备忘/, '定向产物要落到规划备忘')
+})
+
+test('⑫b 坏 focus（空 / 带 --> / 超长）一律回退全项目，不拿它当范围', () => {
+  const mk = (focus) => ['<!-- fc-plan v1', 'mode: targeted', 'focus: ' + focus, '-->', '正文'].join('\n')
+  for (const bad of ['', 'a --> b', 'x'.repeat(501)]) {
+    const m = parsePlanMarker(mk(bad))
+    assert.equal(m.mode, 'full', '坏 focus 不许继续当定向：' + JSON.stringify(bad.slice(0, 12)))
+    assert.equal(m.focus, '')
+  }
+})
+
+test('⑫c 老派单（没有 fc-plan 标记）仍按全项目默认话术跑，且新规矩必须写进去', () => {
+  const text = dispatchPrompt({ project: 'sitian', kind: 'plan', body: '# 司天现状' })
+  assert.match(text, /全项目规划/)
+  assert.match(text, /qn_list/, '第一步必须先查澄清卷')
+  assert.match(text, /没有已批准的卷/, '没卷时要说清走哪条')
+  assert.match(text, /先出卷/, '没卷 → 先出卷（不许落任务卡替代）')
+  assert.match(text, /qn_propose/, '出卷工具要点名')
+  assert.match(text, /立刻停手/, '出完卷必须停，不许顺手出阶段')
+  assert.match(text, /逐格/, '有卷 → 逐格提成')
+  assert.match(text, /stage_plan_propose/)
+  assert.match(text, /不要先把 2–5 个阶段攒成一份草案/, '不许再引导先攒整份草案')
+})
+
+test('⑫d 带任务书的规划派单：插件不再重复整套落地顺序，只补模式一句', () => {
+  const body = [
+    '<!-- fc-plan v1', 'mode: full', 'focus: ', '-->', '',
+    '【方寸 · 全项目规划】任务书正文', '',
+    '## 落地顺序（不许跳步）', '1. 先查澄清卷',
+  ].join('\n')
+  const text = dispatchPrompt({ project: 'fangcun-base', kind: 'plan', body })
+  assert.match(text, /【方寸 · 全项目规划】任务书正文/)
+  assert.match(text, /任务书里的落地顺序优先/)
+  // 默认那套细节不应再重复一遍（重复两套顺序会让模型挑一套执行）
+  const hits = (text.match(/先出卷/g) || []).length
+  assert.ok(hits <= 2, '任务书在场时不该再讲一遍完整默认话术，实际出现 ' + hits + ' 次')
 })
 
 // ── 会话落在哪个目录（2026-11-17 真机：派单会话落在 `_no-cwd`，等于派进真空）──
