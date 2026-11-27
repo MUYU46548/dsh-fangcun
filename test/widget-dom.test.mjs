@@ -255,23 +255,27 @@ test('⑤ 方寸没连上：显示"方寸未连接"且点一下会重试', async
   assert.match(w.root().text(), /方寸 · 3/, '重试成功后要恢复')
 })
 
-test('⑥ 关掉之后留一个能捞回来的入口，并且记住"关掉了"', async () => {
+test('⑥ 收起是彻底收起：不留按钮，靠设置页恢复', async () => {
   const dom = makeDom()
   const w = runWidget(dom, { reply: TASKS })
   await w.flush()
   const root = w.root()
   root.find((n) => /fc-pill/.test(n.className) && !/fc-mini/.test(n.className))[0].onclick()
 
-  const close = root.find((n) => /fc-link/.test(n.className) && /收起挂件/.test(n.textContent))[0]
-  assert.ok(close, '面板里要有收起入口')
+  const close = root.find((n) => /fc-link/.test(n.className) && /彻底收起/.test(n.textContent))[0]
+  assert.ok(close, '面板里要有彻底收起入口')
   close.onclick()
   assert.equal(dom.storage.get('fc-todo-widget:hidden'), '1', '要记住关掉了')
 
-  const mini = root.find((n) => /fc-mini/.test(n.className))[0]
-  assert.ok(mini, '关掉不是消失：得留一个能点回来的小点')
-  mini.onclick()
+  // 2026-11-27 用户：收起后还留「方寸」两个字，挡住 DSH 的按钮 —— 必须一个元素都不留
+  assert.equal(root.find((n) => /fc-mini/.test(n.className)).length, 0, '收起后不许再留「方寸」按钮')
+  assert.equal(root.style.display, 'none', '根节点要真正隐藏')
+
+  // 恢复入口在 DSH 设置 → 方寸 → 挂件（client.js 调的就是这个 API）
+  dom.window.__fcTodoWidget.setHidden(false)
   assert.equal(dom.storage.get('fc-todo-widget:hidden'), '0')
-  assert.match(root.text(), /方寸 · 3/, '点回来要恢复')
+  assert.match(root.text(), /方寸 · 3/, '从设置页恢复后要回来')
+  assert.notEqual(root.style.display, 'none')
 })
 
 test('⑦ 有看板端口才显示入口（端口读不到就不给假链接）', async () => {
@@ -584,7 +588,7 @@ test('⑯ 右键出菜单：解锁拖动、换角、刷新、收起都在里面'
   const text = menu.text()
   assert.match(text, /拖动：已锁定/, '默认锁着要写清楚，并给解锁入口')
   assert.match(text, /位置：右上/)
-  assert.match(text, /收起挂件/)
+  assert.match(text, /彻底收起/)
   assert.match(text, /刷新/)
 
   const unlock = menu.find((n) => /fc-row/.test(n.className) && /拖动：已锁定/.test(n.text()))[0]
@@ -666,9 +670,11 @@ test('⑲ 设置页 API：setHidden / setCorner / applySettings 立刻生效并�
 
   api.setHidden(true)
   assert.equal(dom.storage.get('fc-todo-widget:hidden'), '1')
-  assert.match(w.root().className, /fc-hidden/, '隐藏后根节点要进折叠态（留小点能捞回来）')
+  assert.match(w.root().className, /fc-hidden/, '隐藏后根节点要进折叠态')
+  assert.equal(w.root().style.display, 'none', '隐藏后必须真的看不见（不留按钮）')
   api.setHidden(false)
   assert.equal(dom.storage.get('fc-todo-widget:hidden'), '0')
+  assert.notEqual(w.root().style.display, 'none', '恢复后要重新出现')
 
   api.setCorner('bl')
   assert.equal(dom.storage.get('fc-todo-widget:corner'), 'bl')

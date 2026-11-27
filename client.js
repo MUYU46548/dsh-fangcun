@@ -655,7 +655,7 @@ window.__ModuleLoader__.load({
             ? h('div', { style: styles.dim }, `当前是自由摆放（${widget.pos.x}, ${widget.pos.y}）—— 点任一四角即可回到角上。`)
             : null,
           h('div', { style: styles.dim }, widget.available
-            ? '挂件在页面上，改动立刻生效。'
+            ? '挂件在页面上，改动立刻生效。取消勾选后会彻底收起（页面上不留按钮）；要恢复就回这里重新勾上。'
             : '挂件还没挂上（或这一页不是 DSH 页面）；改动已记下，挂件下次出现时生效。'),
         ),
       )
