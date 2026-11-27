@@ -19,7 +19,7 @@ import {
   dispatchPrompt, listDispatches, parseDispatch, parsePlanMarker, projectRepoOf, readDispatchAudit,
   readDispatchSecret, resolveDispatchSecret, signDispatch, verifyDispatchSignature,
 } from '../lib/dispatch.js'
-import { resolveDispatchPreset } from '../lib/index.js'
+import { absoluteDirOf, resolveDispatchPreset } from '../lib/index.js'
 
 const tmpData = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fc-dispatch-'))
 
@@ -356,6 +356,22 @@ test('⑭ parseDispatch：可选的 cwd 字段（方寸知道就带，不知道�
 
   const noCwd = parseDispatch(['<!-- fangcun-dispatch v1', 'project: sitian', '-->', '', '正文'].join('\n'))
   assert.equal(noCwd.cwd, '', '老派单没有 cwd 行 → 空串，由插件回退到 registry 或宿主的默认目录')
+})
+
+// ── 会话头 cwd 规范化（2026-11-26 事故的拦网）──────────────────────────
+//
+// 事故：插件把 `E:/CODE/CangKu/SiTian` 原样写进会话头 cwd，而 DSH 按**字符串**
+// 比较工作区（`E:\CODE\CangKu\SiTian`），于是会话一变冷就从列表消失。
+// 修复是 `path.resolve(v)`；这条测试钉住"不许再原样返回正斜杠"。
+
+test('⑭b absoluteDirOf：`E:/...` 必须变成平台规范形，相对路径与空值一律不给', (t) => {
+  if (process.platform !== 'win32') return t.skip('这是 Windows 专属的路径写法')
+  assert.equal(absoluteDirOf('E:/CODE/CangKu/SiTian'),
+    path.resolve('E:/CODE/CangKu/SiTian'), '正斜杠必须被 path.resolve 规范化（会话消失的根因）')
+  assert.equal(absoluteDirOf('E:\\CODE\\CangKu\\fangcun\\'),
+    path.resolve('E:\\CODE\\CangKu\\fangcun'), '末尾斜杠也要收干净')
+  assert.equal(absoluteDirOf('   '), '', '空值不给路径 —— 让宿主用自己的默认目录，而不是 _no-cwd')
+  assert.equal(absoluteDirOf('relative/path'), '', '相对路径在不同进程里含义不同，一律不认')
 })
 
 // ── 2026-11-20 · 父卡「派单防滥用」：签名 / 限流 / 审计 ──────────────────
