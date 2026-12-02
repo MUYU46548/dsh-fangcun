@@ -327,6 +327,30 @@ test('③d 输出有界：list_tasks 封顶 30 条，且 truncation 说出来', 
   assert.equal(shapeTasks('不是数组').total, 0)
 })
 
+test('③e 返工卡在列表里带 rejectReason（agent 不用先打开卡才知道为什么被打回）', async () => {
+  const { deps } = fakeDeps({
+    list_tasks: [{
+      id: 'r1', title: '被驳回的卡', status: '待办', project: 'demo',
+      rework: true, reject_reason: '判据没补：三条只写了一条',
+    }, {
+      id: 'n1', title: '普通待办', status: '待办', project: 'demo',
+    }],
+  })
+  const t = byName(buildTools(deps))
+  const listed = await t.fangcun_tasks.execute({})
+  assert.equal(listed.items[0].rework, true)
+  assert.equal(listed.items[0].rejectReason, '判据没补：三条只写了一条')
+  // 普通卡不带这两个字段：列表不被返工信息撑大
+  assert.equal(listed.items[1].rework, undefined)
+  assert.equal(listed.items[1].rejectReason, undefined)
+  const text = t.fangcun_tasks.output.render({}, listed)[0].text
+  assert.match(text, /返工（驳回理由：判据没补：三条只写了一条）/)
+  // 有 rework 但没写理由：也要标出来，不能静默省略
+  const noReason = shapeTasks([{ id: 'r2', title: '没写理由', status: '待办', project: 'demo', rework: true }])
+  assert.equal(noReason.items[0].rework, true)
+  assert.match(t.fangcun_tasks.output.render({}, noReason)[0].text, /未写理由/)
+})
+
 test('③c 单卡正文也封顶，超了要说出来', () => {
   const long = 'X'.repeat(10_000)
   const c = shapeCard({ id: 'c1', title: 'T', status: '待办', body: long })

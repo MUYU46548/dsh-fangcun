@@ -45,6 +45,13 @@ test('①c 规则段钉住「只到待验收」—— 两道锁的第一道（�
   assert.match(RULES_TEXT, /拒绝|硬拒/, '要说明方寸会拒绝，别让模型去试')
 })
 
+test('①c2 规则段要求驳回卡先读理由再动（2026-12-02：列表带 rework/rejectReason）', () => {
+  // 病根：`fangcun_tasks` 旧输出只有 id/title/status/project，而"退回返工"后状态是「待办」——
+  // 被驳回的卡和普通待办长得一模一样，agent 不看理由就可能按错方向重做。
+  assert.match(RULES_TEXT, /rejectReason/, '要告诉模型列表里这个字段是什么')
+  assert.match(RULES_TEXT, /先 `fangcun_card` 读完整理由/, '要给出动作，不是只描述字段')
+  assert.match(RULES_TEXT, /不许不看理由就 move/, '要把"不看理由就动状态"写成禁止项')
+})
 test('①d 「待验收」= 验收项全部验过，不是「差不多了」（用户 2026-11-17 的原话）', () => {
   // 用户："没做完的东西就不该这样放，我除了签完成只有驳回"。
   // 我把一张标题写着"待重启复核"的卡送进待验收，逼他在两个都不对的选项里选 —— 这条钉住它。
