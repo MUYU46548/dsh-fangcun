@@ -182,6 +182,39 @@ test('⑦ 投给会话的第一条消息：带上下文 + 明说缺哪几节 + �
 // 同一根管子上跑两种活：work = 马上干活，plan = 先做规划。
 // 两者的话术必须不同 —— 拿开工的话术去让它规划，它会直接开始改代码。
 
+test('⑦b 续作单（logId 非空）：话术改成"照着做"，不再要它重排计划', () => {
+  const text = dispatchPrompt({
+    project: 'fangcun-base', kind: 'work', logId: 'log_20261203053925_5al73s',
+    body: '【方寸派单 · 开工】\n## 下一步（优先按这个）\n字号 24 个档位，你继续做吧。',
+  })
+  assert.match(text, /续作单/, '要说明这是续作单，不是项目页派单')
+  assert.match(text, /直接做|接着做/, '要它照着任务书做')
+  assert.doesNotMatch(text, /请据此判断\*\*下一步该做什么\*\*/, '续作单不许再问"下一步该做什么"')
+  assert.match(text, /完成.*驳回.*签字/, '两道锁照旧要说')
+  assert.match(text, /旧「下一轮」|旧计划/, '要提醒正文里的旧计划已被取代')
+})
+
+test('⑦c 项目页派单（没有 logId）行为零变化：仍然问"下一步该做什么"', () => {
+  const text = dispatchPrompt({ project: 'sitian', kind: 'work', body: '现状' })
+  assert.match(text, /请据此判断\*\*下一步该做什么\*\*/)
+  assert.doesNotMatch(text, /续作单/)
+})
+
+test('⑦a parseDispatch 带出 logId（续作单判据；老派单为空、且不进签名口径）', () => {
+  const raw = [
+    '<!-- fangcun-dispatch v1',
+    'project: fangcun-base',
+    'logId: log_20261203053925_5al73s',
+    '-->',
+    '',
+    '正文',
+  ].join('\n')
+  assert.equal(parseDispatch(raw).logId, 'log_20261203053925_5al73s')
+  const old = parseDispatch(['<!-- fangcun-dispatch v1', 'project: sitian', '-->', '', '正文'].join('\n'))
+  assert.equal(old.logId, '', '老派单没有 logId → 空串，行为与 0.7.13 一致')
+  assert.ok(!canonicalDispatch(old).includes('logId'), 'logId 不进签名口径（只改尾句，不改"发什么"）')
+})
+
 test('⑧ 缺省 kind = work（老派单文件行为零破坏）', () => {
   const raw = [
     '<!-- fangcun-dispatch v1',
