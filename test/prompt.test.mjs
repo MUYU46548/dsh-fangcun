@@ -344,3 +344,15 @@ test('⑨ 自证日志有上限：超了丢最旧的，不许无限长', () => {
   assert.equal(proof.state().rows, MAX_PROOF_ROWS)
   fs.rmSync(home, { recursive: true, force: true })
 })
+
+// 2026-12-05（卡 规划模式-B）：DSH 侧规划纪律 —— 证据 → 方案 → 判据 → 六问。
+test('规划纪律：证据 → 2–3 方案 → 可机检判据 → 六问 plan-memo', () => {
+  assert.match(RULES_TEXT, /规划（在 DSH 里做/)
+  assert.match(RULES_TEXT, /真读仓库/)
+  assert.match(RULES_TEXT, /2–3 个方案/)
+  assert.match(RULES_TEXT, /可机检判据/)
+  assert.match(RULES_TEXT, /方案拷问/)
+  assert.match(RULES_TEXT, /缺一条方寸拒收/)
+  assert.match(RULES_TEXT, /不许把规划写成散文/)
+})
+

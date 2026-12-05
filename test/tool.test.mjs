@@ -457,6 +457,14 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
       enabled: true,
       updatedAt: '2026-11-19T12:10:00+08:00',
     },
+    // 2026-12-05（卡 项目记忆…8b256e2d）：项目自己的记忆要进开工上下文
+    memory_briefing: {
+      ok: true,
+      items: [
+        { id: 'mem-1', claim: 'Word 成品已跑通多次；源码不入库是设计，别再要求重证', type: '事实', confidence: 0.9 },
+      ],
+      hint: '',
+    },
   })
   const t = byName(buildTools(deps))
   const r = await t.fangcun_context.execute({ project: 'sitian' })
@@ -467,11 +475,15 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   // 空节必须标出来，而不是空字符串糊过去
   assert.deepEqual(r.missingSections, ['场景'])
   assert.equal(r.structureMapAgeDays, 51)
-  // 决策与卡都带上了
-  assert.equal(r.decisions[0].id, 'D-101')
-  assert.equal(r.cards.length, 1, '关掉的卡不许出现在「手上还有的活」里')
-  assert.equal(r.cards[0].id, 'c1')
-  // 「上次做到哪」：最新一条日志 + 它留下的下一步（这一步 MCP 那条路要多走两跳）
+  // 2026-12-05（卡 `日志下一步…9d9d959a`）：有日志 → 续接注入。
+  // 判据：卡墙为 0、最新日志原文在、四样提示在。
+  assert.equal(r.mode, 'continuation')
+  assert.equal(r.decisions.length, 0, '续接注入不再拽决策清单')
+  assert.equal(r.cards.length, 0, '续接注入不再拽卡墙（判据：卡标题条数 == 0）')
+  assert.equal(r.handoff.id, 'log_1')
+  assert.match(r.handoff.text, /先把路网画出来/)
+  assert.equal(r.handoff.truncated, false)
+  // 「上次做到哪」摘要字段仍保留（没日志时的回落路径还用它）
   assert.equal(r.lastLog.id, 'log_1')
   assert.equal(r.lastLog.nextSteps, '先把路网画出来，再对一次坐标。')
   assert.equal(r.logsTotal, 2)
@@ -486,7 +498,7 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
 
   // 五处是并行拉的（不串行）；get_log 只补最新那一条
   const parallel = calls.filter((c) => c.name !== 'get_log').map((c) => c.name).sort()
-  assert.deepEqual(parallel, ['decision_list', 'list_logs', 'list_tasks', 'memory_core', 'project_charter'])
+  assert.deepEqual(parallel, ['decision_list', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter'])
   const getLogs = calls.filter((c) => c.name === 'get_log')
   assert.equal(getLogs.length, 1, '只为最新一条日志补下一步，不是整页拉')
 
@@ -497,6 +509,21 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   assert.match(text, /场景/)
   assert.match(text, /上次做到哪/)
   assert.match(text, /先把路网画出来/)
+  // 续接注入要告诉 AI「拆四样」，否则它会把日志当摘要读完就开工
+  assert.match(text, /拆四样/)
+  assert.match(text, /下一步动作/)
+  assert.match(text, /证据在哪/)
+  assert.match(text, /怎么算做完/)
+  assert.match(text, /原文/)
+  // 2026-12-05 校正二：「下一步」可能含硬指示 —— 注入必须让 AI 逐条照做，不能当背景笔记
+  assert.match(text, /指示/)
+  assert.match(text, /该修的直接修/)
+  // 2026-12-05：项目自己的记忆（briefing）要出现在开工上下文里，且排在全局核心之前
+  assert.equal(r.briefing.length, 1, JSON.stringify(r.briefing))
+  assert.equal(r.briefing[0].claim.includes('Word 成品已跑通'), true)
+  assert.match(text, /这个项目的记忆/)
+  assert.match(text, /Word 成品已跑通/)
+  assert.ok(text.indexOf('这个项目的记忆') < text.indexOf('记忆核心'), '项目记忆要排在全局核心前面')
   // 记忆核心要真的出现在一屏里；归档只报数，不把标题/摘要塞进来
   assert.match(text, /记忆核心/)
   assert.match(text, /D1 征询≠授权/)
@@ -530,9 +557,13 @@ test('⑦b 五处都没拉到才算「没连上」；只缺一处仍算连上', 
   assert.deepEqual(r.cards, [])
   assert.equal(r.lastLog.id, '', '没有日志时 lastLog 必须是空壳，不许编一条')
   assert.equal(r.logsTotal, 0)
+  assert.equal(r.mode, 'full', '没有日志 → 回落完整包（项目是什么 + 手上有什么）')
+  assert.equal(r.handoff.text, '', '没有日志就没有续接原文')
   // 记忆拉失败 ≠ 没有记忆：这格必须单独标出来
   assert.equal(r.memoryCore, '')
   assert.equal(r.memoryUnavailable, true, '记忆读口失败要单独说，不许说成"这个项目没踩过坑"')
+  assert.deepEqual(r.briefing, [])
+  assert.equal(r.briefingUnavailable, true, 'briefing 读失败同样要单独说')
 })
 
 test('⑦c 缺 project 就抛（不许默认成"全部项目"去猜）', async () => {
@@ -547,6 +578,7 @@ test('⑦d 记忆开关关闭：说已关闭，不说 core.md 没写', async () 
       enabled: false, text: '（记忆开关已关闭）', chars: 0, budget: 800,
       archived: 6, truncated: false, missing: false,
     },
+    memory_briefing: { ok: true, subEnabled: false, items: [] },
   })
   const t = byName(buildTools(deps))
   const r = await t.fangcun_context.execute({ project: 'x' })
@@ -555,7 +587,36 @@ test('⑦d 记忆开关关闭：说已关闭，不说 core.md 没写', async () 
   assert.match(text, /记忆核心（已关闭）/)
   assert.match(text, /设置/)
   assert.doesNotMatch(text, /还没写|core\.md/)
+  assert.match(text, /这个项目的记忆（\*\*已关闭\*\*）/)
+  assert.match(text, /按项目开工简报/)
 })
+
+// ── ⑦e 续接注入：原文进包、超 6000 字截断 ─────────────────────────────
+test('⑦e 续接注入：原文进包、超 6000 字截断并标「已截断」、卡墙为 0', async () => {
+  const long = '甲'.repeat(7000)
+  const { deps } = fakeDeps({
+    project_charter: { mission: 'M', goal: '', scenario: '', boundary: '', structureMapAgeDays: 0 },
+    decision_list: { decisions: [{ id: 'D-1', '内容': 'x', '日期': '', '状态': '有效' }], total: 1 },
+    list_tasks: [{ id: 'c1', title: '卡1', status: '进行中' }],
+    list_logs: [{ id: 'log_x', title: 'T', status: '待处理', created: '2026-12-05' }],
+    get_log: { id: 'log_x', title: 'T', status: '待处理', created: '2026-12-05', content: long, nextSteps: '下一步 X' },
+    memory_core: { text: '', chars: 0, budget: 800, archived: 0, truncated: false, missing: false, enabled: true },
+  })
+  const t = byName(buildTools(deps))
+  const r = await t.fangcun_context.execute({ project: 'p' })
+  assert.equal(r.mode, 'continuation')
+  assert.equal(r.cards.length, 0, '续接注入不许带卡墙')
+  assert.equal(r.decisions.length, 0, '续接注入不许带决策清单')
+  assert.equal(r.handoff.truncated, true)
+  assert.ok(r.handoff.chars > 7000, 'chars 报的是原文长度，不是截断后长度')
+  assert.match(r.handoff.text, /已截断/)
+  assert.ok(r.handoff.text.length < 7000, '截断后文本必须短于原文')
+  const text = t.fangcun_context.output.render({}, r)[0].text
+  assert.match(text, /已截断/)
+  assert.match(text, /拆四样/)
+  assert.doesNotMatch(text, /卡1/, '续接注入不许把卡墙带回来')
+})
+
 
 // ── ⑧ 执行日志三件套（2026-11-17 补）──────────────────────────────────
 //
@@ -602,9 +663,39 @@ test('⑧b fangcun_log：正文封顶；**日志号不存在时不许回 ok:true
   assert.match(bad.body, /Log not found/, '原因要带给模型，别让它以为日志是空的')
   assert.equal(bad.bodyLength, 0)
 
+  // 2026-12-05（暮雨：「日志附件有截图等重要内容」）：附件必须逐条带绝对路径
+  const withAtt = shapeLog({
+    id: 'l2', title: 'T', content: 'x',
+    attachments: [
+      { rel: 'logs/shot.png', abs: 'E:/data/logs/shot.png', kind: 'image' },
+      { rel: 'docs/a.pdf', abs: 'E:/data/docs/a.pdf', kind: 'file', missing: true },
+    ],
+  })
+  assert.equal(withAtt.attachmentCount, 2)
+  assert.equal(withAtt.attachments.length, 2)
+  assert.equal(withAtt.attachments[0].abs, 'E:/data/logs/shot.png')
+  assert.equal(withAtt.attachments[0].missing, false)
+  assert.equal(withAtt.attachments[1].missing, true)
+  {
+    const { deps } = fakeDeps()
+    const t = byName(buildTools(deps))
+    const text = t.fangcun_log.output.render({}, withAtt)[0].text
+    assert.match(text, /E:\/data\/logs\/shot\.png/, '附件绝对路径必须出现在渲染文本里')
+    assert.match(text, /图片/)
+    assert.match(text, /不在盘上/)
+  }
+  // 老方寸只给数量、不给路径 → 要说清"版本过旧"，不许假装能读
+  const oldServer = shapeLog({ id: 'l3', title: 'T', content: 'x', attachmentCount: 2 })
+  {
+    const { deps } = fakeDeps()
+    const t = byName(buildTools(deps))
+    const text = t.fangcun_log.output.render({}, oldServer)[0].text
+    assert.match(text, /没有返回路径|版本过旧/, text.slice(0, 200))
+  }
+
   // 每个分支都要填满 required（少一个字段宿主会拒掉整次调用）
   for (const k of ['ok', 'id', 'title', 'status', 'project', 'created', 'completed', 'running',
-    'agentName', 'body', 'nextSteps', 'continuesFrom', 'attachmentCount', 'attachmentsHint',
+    'agentName', 'body', 'nextSteps', 'continuesFrom', 'attachmentCount', 'attachmentsHint', 'attachments',
     'upstream', 'downstream', 'bodyTruncated', 'bodyLength']) {
     assert.ok(k in bad, 'shapeLog 漏了 ' + k)
   }
