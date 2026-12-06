@@ -34,7 +34,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const libDir = path.join(here, '..', 'lib')
 
 /** 适配层本身 + 体检模块（它就是要读宿主能力，否则没法报缺口） */
-const ADAPTER_FILES = new Set(['index.js', 'compat.js'])
+const ADAPTER_FILES = new Set(['index.js', 'compat.js', 'sessionGate.js'])
 
 /**
  * DSH 概念的**调用形态**（不是提词）。
