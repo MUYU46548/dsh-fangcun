@@ -38,13 +38,16 @@ const byName = (tools) => Object.fromEntries(tools.map((t) => [t.name, t]))
 test('① 造出真工具，定义字段齐全', () => {
   const { deps } = fakeDeps()
   const tools = buildTools(deps)
-  assert.equal(tools.length, 13)
+  assert.equal(tools.length, 18)
   const t = byName(tools)
   assert.deepEqual(Object.keys(t).sort(), [
+    'fangcun_audit_observe',
     'fangcun_card', 'fangcun_context', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
-    'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write', 'fangcun_search',
-    'fangcun_tasks', 'fangcun_write',
+    'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
+    // P24（2026-12-06）：问卷四口升为一等工具 + 观察事实口
+    'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
+    'fangcun_search', 'fangcun_tasks', 'fangcun_write',
   ])
 
   for (const def of tools) {
@@ -75,6 +78,12 @@ test('② 只白名单转发：读只碰 list_tasks / get_task / list_logs / get
   assert.equal(TOOL_ROUTES.fangcun_memory_core, 'memory_core')
   assert.equal(TOOL_ROUTES.fangcun_memory_briefing, 'memory_briefing')
   assert.equal(TOOL_ROUTES.fangcun_memory_write, 'memory_write')
+  // P24（2026-12-06）：问卷四口进白名单 —— 技能教了、工具没有，是 0 次调用的真因
+  assert.equal(TOOL_ROUTES.fangcun_qn_list, 'qn_list')
+  assert.equal(TOOL_ROUTES.fangcun_qn_get, 'qn_get')
+  assert.equal(TOOL_ROUTES.fangcun_qn_propose, 'qn_propose')
+  assert.equal(TOOL_ROUTES.fangcun_qn_bank_import, 'qn_bank_import')
+  assert.equal(TOOL_ROUTES.fangcun_audit_observe, 'audit_observe')
   // 2026-11-19：日志写口对 agent 关闭 —— 路由表里不该再有它
   assert.equal('fangcun_log_write' in TOOL_ROUTES, false)
   // 2026-11-24（K3 拍板 A：四个口一起补）：写口从 3 个变 7 个。
@@ -1068,4 +1077,57 @@ test('⑭ 四个提议口真的会被转发到方寸（不是写好了却没人�
     [...write.parameters.properties.action.enum].sort(),
     ['create', 'decision_propose', 'move', 'qn_propose', 'smap_propose', 'stage_plan_propose', 'update'],
   )
+})
+
+test('②c 问口四件套：一等工具真的转发到 qn_*，参数不齐当场抛', async () => {
+  const { calls, deps } = fakeDeps({
+    qn_list: { ok: true, decks: [], bank: { open: 3 }, next: [] },
+    qn_get: { ok: true, deck: 'd1', status: '已批准' },
+    qn_propose: { ok: true, deck: 'd2' },
+    qn_bank_import: { ok: true, added: 2 },
+  })
+  const t = byName(buildTools(deps))
+
+  const l = await t.fangcun_qn_list.execute({ project: 'fangcun-base', batch: 3 })
+  assert.equal(calls.at(-1).name, 'qn_list')
+  assert.deepEqual(calls.at(-1).args, { project: 'fangcun-base', batch: 3 })
+  assert.equal(l.ok, true)
+
+  await t.fangcun_qn_get.execute({ deck: 'd1' })
+  assert.equal(calls.at(-1).name, 'qn_get')
+  assert.deepEqual(calls.at(-1).args, { deck: 'd1' })
+
+  await t.fangcun_qn_propose.execute({
+    title: 'd2', project: 'p',
+    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+  })
+  assert.equal(calls.at(-1).name, 'qn_propose')
+  // 缺 id / 选项少于 2 / 缺代价 / 缺验收线：当场抛，不落半份卷
+  await assert.rejects(() => t.fangcun_qn_propose.execute({
+    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }] }],
+  }), /至少要 2 个/)
+  await assert.rejects(() => t.fangcun_qn_propose.execute({
+    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a' }, { k: 'B', t: 'b', d: 'd' }] }],
+  }), /代价/)
+  await assert.rejects(() => t.fangcun_qn_get.execute({}), /deck/)
+
+  await t.fangcun_qn_bank_import.execute({ project: 'p', source: 's', questions: [{ ask: 'q1' }] })
+  assert.equal(calls.at(-1).name, 'qn_bank_import')
+  await assert.rejects(() => t.fangcun_qn_bank_import.execute({ questions: [] }), /至少一条/)
+
+  await t.fangcun_audit_observe.execute({ session_id: 's', refs: [{ kind: 'task', id: 't1' }] })
+  assert.equal(calls.at(-1).name, 'audit_observe')
+  await assert.rejects(() => t.fangcun_audit_observe.execute({ refs: [] }), /至少一条/)
+})
+
+test('②d 问口没连上方寸：回“没连上”，不假装已经出好了', async () => {
+  const t = byName(buildTools({ async callTool() { throw new Error('EPIPE') } }))
+  const r = await t.fangcun_qn_list.execute({})
+  assert.equal(r.connected, false)
+  assert.match(r.text, /未连接/)
+  const p = await t.fangcun_qn_propose.execute({
+    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+  })
+  assert.equal(p.ok, false)
+  assert.match(p.text, /没有落盘/)
 })

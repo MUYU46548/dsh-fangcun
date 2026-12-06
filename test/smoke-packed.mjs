@@ -60,10 +60,12 @@ assert.deepEqual(
 assert.deepEqual(
   toolDefs.map((d) => d.name).sort(),
   [
+    'fangcun_audit_observe',
     'fangcun_card', 'fangcun_context', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
-    'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write', 'fangcun_search',
-    'fangcun_tasks', 'fangcun_write',
+    'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
+    'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
+    'fangcun_search', 'fangcun_tasks', 'fangcun_write',
   ],
   '发布包里的模型工具必须齐全',
 )
