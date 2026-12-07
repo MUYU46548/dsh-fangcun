@@ -89,7 +89,7 @@ test('② 只白名单转发：读只碰 list_tasks / get_task / list_logs / get
   // 2026-11-24（K3 拍板 A：四个口一起补）：写口从 3 个变 7 个。
   // 这一条**是白名单**：多出来的每一个都必须在这里点名，否则就是"悄悄开了个新写口"。
   assert.deepEqual(Object.keys(WRITE_ACTIONS).sort(), [
-    'create', 'decision_propose', 'move', 'qn_propose', 'smap_propose', 'stage_plan_propose', 'update',
+    'create', 'decision_propose', 'flag_add', 'move', 'qn_propose', 'smap_propose', 'stage_plan_propose', 'update',
   ])
 
   const { calls, deps } = fakeDeps({
@@ -1070,13 +1070,48 @@ test('⑭ 四个提议口真的会被转发到方寸（不是写好了却没人�
   await t.fangcun_write.execute({ action: 'smap_propose', project: 'p', mapText: '最后核实：2026-11-24' })
   assert.equal(calls.at(-1).name, 'smap_propose')
 
-  // 工具的 enum 必须把七个 action 全列出来 —— 否则模型根本不知道能这么调
+  // 工具的 enum 必须把八个 action 全列出来 —— 否则模型根本不知道能这么调
   const defs = buildTools(deps)
   const write = (Array.isArray(defs) ? defs : Object.values(defs)).find((d) => d.name === 'fangcun_write')
   assert.deepEqual(
     [...write.parameters.properties.action.enum].sort(),
-    ['create', 'decision_propose', 'move', 'qn_propose', 'smap_propose', 'stage_plan_propose', 'update'],
+    ['create', 'decision_propose', 'flag_add', 'move', 'qn_propose', 'smap_propose', 'stage_plan_propose', 'update'],
   )
+})
+
+// ── ⑮ 挂旗（2026-12-06 · 卡 阻塞大改--阶段12…4998a755）────────────────
+//
+// 用户当面答「加工具」：AI 要能把「本项目在等谁」写进 flags.yaml。
+// 钉住三条边界：只写关系（不碰卡状态）、waiting 必须有 target、**没有解旗口**（不自动关）。
+test('⑮ flag_add：只写「在等谁」的关系，不碰卡状态、不给解旗口', async () => {
+  assert.deepEqual(writeCallOf({ action: 'flag_add', subject: 'demo', target: '项目:绒花墨坊' }), {
+    tool: 'flag_add', args: { subject: 'demo', kind: 'waiting', target: '项目:绒花墨坊' },
+  })
+  assert.deepEqual(
+    writeCallOf({ action: 'flag_add', subject: 'task-1', kind: 'waiting', target: '外部:Steam 审核', note: '等过审' }),
+    { tool: 'flag_add', args: { subject: 'task-1', kind: 'waiting', target: '外部:Steam 审核', note: '等过审' } },
+  )
+  assert.throws(() => writeCallOf({ action: 'flag_add' }), /subject/)
+  assert.throws(() => writeCallOf({ action: 'flag_add', subject: 'demo' }), /target/)
+  assert.throws(() => writeCallOf({ action: 'flag_add', subject: 'demo', kind: 'blocked', target: 'x' }), /waiting \/ parked/)
+  // parked 不要求 target
+  assert.deepEqual(writeCallOf({ action: 'flag_add', subject: 'demo', kind: 'parked' }), {
+    tool: 'flag_add', args: { subject: 'demo', kind: 'parked' },
+  })
+
+  // 真转发：只走 flag_add，不混进 update_task / move_status
+  const { calls, deps } = fakeDeps({ flag_add: { ok: true, id: 'flag-1', target_kind: '项目' } })
+  const t = byName(buildTools(deps))
+  const r = await t.fangcun_write.execute({ action: 'flag_add', subject: 'demo', target: '项目:绒花墨坊' })
+  assert.equal(r.ok, true)
+  assert.equal(calls.at(-1).name, 'flag_add')
+  assert.deepEqual(calls.at(-1).args, { subject: 'demo', kind: 'waiting', target: '项目:绒花墨坊' })
+
+  // 工具面里没有「解旗」这个动作 —— 「不自动关」是明令
+  const defs = buildTools(deps)
+  const write = (Array.isArray(defs) ? defs : Object.values(defs)).find((d) => d.name === 'fangcun_write')
+  assert.equal(write.parameters.properties.action.enum.includes('flag_close'), false)
+  assert.equal('flag_close' in WRITE_ACTIONS, false)
 })
 
 test('②c 问口四件套：一等工具真的转发到 qn_*，参数不齐当场抛', async () => {

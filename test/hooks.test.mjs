@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  bindProject, gateToolCall, isUnder, normalizePath, buildHeaderInjection,
+  bindProject, gateToolCall, isUnder, normalizePath,
   TurnStopTracker, FILE_WRITE_TOOLS,
 } from '../lib/gate.js'
 import { projectReposOf } from '../lib/dispatch.js'
@@ -67,24 +67,59 @@ test('③ 阶段卡：无 deck → deny；有 deck → allow', () => {
   assert.equal(viaWrite.info.code, 'need-deck')
 })
 
-test('④ 会话头注入：≤500 字，带记忆/在办/已拍板/下一步', () => {
-  const t = buildHeaderInjection({
-    project: 'fangcun-base',
-    memory: ['记忆一', '记忆二', '记忆三', '第四条不该进'],
-    cards: ['t1 卡一', 't2 卡二', 't3 卡三', 't4 不该进'],
-    decisions: ['D-378', 'D-374', 'D-372'],
-  })
-  assert.ok(t.length <= 500, String(t.length))
-  assert.match(t, /fangcun-base/)
-  assert.match(t, /记忆一/)
-  assert.ok(!t.includes('第四条不该进'))
-  assert.ok(!t.includes('t4 不该进'))
-  assert.match(t, /D-378/)
-  assert.ok(!t.includes('D-372'))
-  assert.match(t, /fangcun_context/)
-  assert.match(t, /fangcun_qn_propose/)
-  const off = buildHeaderInjection({ project: 'p', unavailable: true })
-  assert.match(off, /读不到/)
+// ══ ④ 开工头【2026-12-07 废除】══════════════════════════════════════════
+// 暮雨原话：「开工头直接废除吧，感觉没什么用。」
+//
+// 三版都试过了，问题不在内容，在**时机**：会话刚建立时用户还没说要干什么，
+// 插件却拿「项目最新一条日志的下一步」去注入 —— 实测用户在问 OB35 修改建议，
+// 收到的却是「来自 OB37扩写 · 下一步：开始逐章扩写…」。模型会把别的活的指令当成本次目标。
+// **项目级状态 ≠ 会话级上下文**，这是语义错位，不是措辞问题。
+//
+// 所以现在判据只有两条：
+//   ① 会话建立时**一个字节都不许注入**（不再 buildHeaderInjection，也不再读方寸）；
+//   ② 上下文一律按需 —— 由 agent 在**用户提出任务之后**自己调 `fangcun_context`。
+test('④ 开工头已废除：会话建立时不许注入任何东西', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-noheader-'))
+  fs.writeFileSync(path.join(tmp, 'registry.yaml'), [
+    'members: []',
+    'projects:',
+    '  - id: fangcun-base',
+    '    name: 方寸',
+    '    repo: E:/CODE/CangKu/fangcun',
+    'released: []',
+  ].join('\n'), 'utf-8')
+
+  const handlers = {}
+  const root = { on(name, fn) { handlers[name] = fn; return () => { delete handlers[name] } } }
+  const wrap = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
+
+  // 记账：会话建立时方寸到底有没有被读
+  const touched = []
+  const callTool = async (name) => {
+    touched.push(name)
+    if (name === 'list_logs') return wrap([{ id: 'log_1', title: 'OB37扩写', created: '2026-12-07T00:00:00Z' }])
+    if (name === 'get_log') return wrap({ ok: true, nextSteps: '开始逐章扩写' })
+    if (name === 'project_charter') return wrap({ ok: true, mission: '方寸' })
+    return wrap({ ok: true })
+  }
+
+  const injected = []
+  const agent = { session: { id: 's1', header: { cwd: 'E:/CODE/CangKu/fangcun/desktop' } }, inject(m) { injected.push(m) }, steer() {} }
+  const ctl = installSessionGate(root, { dataDir: tmp, callTool, log: () => {} })
+
+  // 三种来源都不许注入（尤其 startup —— 那正是注入错误内容的路径）
+  for (const source of ['startup', 'resume', undefined]) {
+    await handlers['agent/created']({ agent, source })
+  }
+
+  assert.equal(injected.length, 0, '会话建立时一个字节都不许注入')
+  assert.equal(touched.length, 0, '会话建立时不许去读方寸（读了就会拿到"项目最新日志"= 别人的活）')
+
+  // 钩子仍然注册着（只留痕），不是被删掉了 —— 删掉会让"为什么没注入"无从查起
+  assert.equal(typeof handlers['agent/created'], 'function')
+
+  ctl.dispose()
+  fs.rmSync(tmp, { recursive: true, force: true })
 })
 
 test('⑤ turn-stopping：每 turn 1 次、回写/整理后不再 steer、session 上限 3', () => {
@@ -174,9 +209,9 @@ test('⑧ 假 ctx：三个钩子真的按预期 deny / inject / steer', async ()
   const wrap = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
   const fakeTool = async (name) => {
     if (name === 'project_charter') return wrap({ ok: true, mission: '方寸' })
-    if (name === 'list_tasks') return wrap([{ id: 't1', title: '卡一', status: '进行中' }])
-    if (name === 'decision_list') return wrap({ items: [{ id: 'D-1', 状态: '有效' }, { id: 'D-2', 状态: '已撤销' }] })
-    if (name === 'memory_briefing') return wrap({ items: [{ id: 'mem-1', claim: '记忆一' }] })
+    // 2026-12-07 重新设计后，头只吃「上轮交接」这两样
+    if (name === 'list_logs') return wrap([{ id: 'log_1', title: '方寸后续-1206', status: '进行中', created: '2026-12-06T14:41:59.807Z' }])
+    if (name === 'get_log') return wrap({ ok: true, id: 'log_1', title: '方寸后续-1206', nextSteps: '从 cost 屏开始收口，然后 logs → memory' })
     return wrap({ ok: true })
   }
   const injected = []
@@ -201,17 +236,17 @@ test('⑧ 假 ctx：三个钩子真的按预期 deny / inject / steer', async ()
   const allow = await handlers['tools/pre-execute']({ name: 'write', agent }, () => ({ kind: 'allow' }))
   assert.equal(allow.kind, 'allow')
 
-  // ② 会话头注入（≤500 字，带记忆/在办/决策）
-  await handlers['agent/created']({ agent })
-  assert.equal(injected.length, 1)
-  assert.equal(injected[0].role, 'user')
-  const text = injected[0].content[0].text
-  assert.ok(text.length <= 500, String(text.length))
-  assert.match(text, /fangcun-base/)
-  assert.match(text, /记忆一/)
-  assert.match(text, /t1 卡一/)
-  assert.match(text, /D-1/)
-  assert.ok(!text.includes('D-2'), '已撤销决策不许进头')
+  // ② 开工头已废除：任何 source 都不许注入、也不许去读方寸
+  //
+  // 2026-12-07 暮雨：「开工头直接废除吧，感觉没什么用。」
+  // 它最后那版会拿「项目最新日志的下一步」注入给任何会话 ——
+  // 实测用户在问 OB35 的修改建议，收到的是「来自 OB37扩写 · 下一步：开始逐章扩写」。
+  // 项目级状态不是会话级上下文，时机也不成立（会话刚建时用户还没说要干什么）。
+  for (const source of ['startup', 'resume', 'clear', undefined]) {
+    await handlers['agent/created']({ agent, source })
+  }
+  assert.equal(injected.length, 0, '会话建立时一个字节都不许注入')
+  assert.equal(typeof handlers['agent/created'], 'function', '钩子仍注册（只留痕），不是被删掉')
 
   // ③ turn-stopping：同一 turn 只 steer 一次
   ctl.observe(session, { type: 'tool/call', data: { name: 'write', turn: 2 } })

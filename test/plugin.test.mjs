@@ -251,19 +251,18 @@ test('⑧ apply：注册规则段 + 一行现状，方寸工具调用落自证�
     assert.equal(sections[0].name, 'dsh-fangcun:rules')
     assert.match(sections[0].text, /开工第一件事/, '开工那一步必须点名 fangcun_context，不能含糊成"先查方寸"')
     assert.match(sections[0].text, /fangcun_context/)
-    // ⚠ 2026-11-24 改（B6=C 自动推一屏）：context 有 2 块 —— 现状 + 记忆。
-    //   只断言 length===1 的话，"记忆块没注册"这种真回归反而会被前一条挡住看不见。
-    assert.equal(contexts.length, 2, '一行现状 + 记忆核心，两块都必须注册')
+    // ⚠ 2026-12-07 改（memory-inject-off）：默认**不注册**记忆块。
+    //   原因见 lib/index.js 的 memory-inject-off 注释：core.md 正文挂 context 时，
+    //   DSH 逐字比对会反复 append（实测一个会话 27 份 / 112 KB），且内容是全局的
+    //   （改小说也要看司天纪律）。记忆改为按需读：briefing / core / search 四口仍在工具面。
+    //   所以这里断言 context 只有 1 块（现状），且**没有** memory 块。
+    assert.equal(contexts.length, 1, '默认只注册一行现状；记忆块不再每轮注入')
     const cStatus = contexts.find((c) => c.name === 'dsh-fangcun:status')
-    const cMemory = contexts.find((c) => c.name === 'dsh-fangcun:memory')
     assert.ok(cStatus, '一行现状必须注册')
-    assert.ok(cMemory, '记忆核心必须注册（否则 agent 永远看不到记忆）')
+    assert.equal(contexts.find((c) => c.name === 'dsh-fangcun:memory'), undefined,
+      '记忆块默认不注册（memory-inject-off）；要恢复必须显式传 memoryLine')
     assert.equal(typeof cStatus.text, 'function', '一行现状是动态 provider')
     assert.equal(typeof cStatus.text(), 'string', 'provider 必须同步给字符串')
-    assert.equal(typeof cMemory.text, 'function', '记忆也是动态 provider')
-    assert.equal(typeof cMemory.text(), 'string', 'provider 必须同步给字符串')
-    // 没连上方寸时记忆块必须是空串（不许编内容，也不许说"没有记忆"）
-    assert.equal(cMemory.text(), '', '方寸没连上时记忆块为空串，不编')
 
     // REV-014 ②：模型工具真的注册上了（这是"挂件 vs 智能层"的分界线）
     assert.deepEqual(toolDefs.map((d) => d.name).sort(), [

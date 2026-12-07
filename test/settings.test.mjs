@@ -13,7 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as mod from '../lib/index.js'
-import { mergeSettings, normalizeSettings, validateSettingsPatch, SETTINGS_FIELDS } from '../lib/settings.js'
+import { mergeSettings, normalizeSettings, validateSettingsPatch, SETTINGS_FIELDS, isEnabled } from '../lib/settings.js'
 import { readDispatchSettings } from '../lib/dispatch.js'
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-settings-home-'))
@@ -127,11 +127,12 @@ test('① 校验：只收认识的键、字符串、绝对数据根、Windows �
 test('② 归一 / 合并：空值删掉覆盖，不把"没设置"变成显式空值', () => {
   // 2026-11-24（暮雨第 3 条）：第 4 个字段 `dispatchPreset`（派单会话用哪个 Agent 预设档
   // = 工具面）。2026-11-25 增第 5 个 `dispatchPermission`（权限档 sandbox+审批）。留空都 = 跟宿主默认。
+  // 2026-12-07 增第 6 个 `enabled`（总开关；暮雨「插件设置里居然连开关都没有」）。
   assert.deepEqual(normalizeSettings({ dataDir: ' C:\\a ', weird: 1 }), {
-    dataDir: 'C:\\a', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '',
+    dataDir: 'C:\\a', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '', enabled: '',
   })
   assert.deepEqual(normalizeSettings(null), {
-    dataDir: '', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '',
+    dataDir: '', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '', enabled: '',
   })
   assert.deepEqual(
     mergeSettings({ dataDir: 'C:\\a', pipePath: '\\\\.\\pipe\\x', legacy: 1 }, { dataDir: '', project: 'p' }),
@@ -174,6 +175,8 @@ test('③ 优先级：设置 > 环境变量 > 自动探测', () => {
       dispatchPreset: '',
       // 2026-11-25：没设派单权限档 = 跟宿主默认权限走
       dispatchPermission: '',
+      // 2026-12-07：没设总开关 = 默认 on（与老配置完全一致）
+      enabled: '',
     })
     assert.equal(health.settings.overridden.dataDir, true)
     assert.equal(health.settings.overridden.dispatchPreset, false)
@@ -236,7 +239,7 @@ test('④ 设置路由：GET 说清能不能写；PUT 只收本机同源，脏�
   assert.equal(cleared.status, 200)
   assert.deepEqual(saved, { legacy: 1 }, '空字符串必须删键，不是写成空覆盖')
   assert.deepEqual(cleared.json.values, {
-    dataDir: '', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '',
+    dataDir: '', pipePath: '', project: '', dispatchPreset: '', dispatchPermission: '', enabled: '',
   })
 
   // 2026-11-19 真机：三项都空时点「保存」，profile 被重写了一遍、UI 却说"会重启一次"，
@@ -376,6 +379,48 @@ test('⑬b 派单权限档：与工具档分开读写，留空 = 跟宿主默认
   assert.equal(back.settings.values.dispatchPreset, 'standard')
   assert.equal(back.settings.values.dispatchPermission, '')
   assert.equal(back.settings.overridden.dispatchPermission, false)
+})
+
+/**
+ * 总开关（2026-12-07 · 暮雨「插件设置里居然连开关都没有」）。
+ *
+ * 四条都要能机检，否则"加了开关"和"没加"在测试里长得一样：
+ *  ① 默认是 on（老配置没有这个键，不能因为升级就把插件关掉）；
+ *  ② 只有明确写 'off' 才算关，脏值不当成"关"（误关比误开更气人）；
+ *  ③ 'off' 必须进得了配置、也出得来；
+ *  ④ 设置路由的 GET 要如实报"现在参不参与"。
+ */
+test('⑦ 总开关：默认 on，只有明确 off 才是关，脏值不误关', async () => {
+  assert.equal(isEnabled({}), true, '没写过这个键 = 默认开（老配置不能升级后被关掉）')
+  assert.equal(isEnabled({ enabled: '' }), true, '空 = 默认开')
+  assert.equal(isEnabled({ enabled: 'on' }), true)
+  assert.equal(isEnabled({ enabled: 'off' }), false, '只有 off 才算关')
+  assert.equal(isEnabled({ enabled: 'OFF' }), false, '大小写不敏感')
+  assert.equal(isEnabled({ enabled: 'false' }), true, '认不出的值不许当成关 —— 误关比误开更气人')
+  assert.equal(isEnabled({ enabled: '0' }), true, '同上')
+  assert.equal(isEnabled(null), true)
+
+  // 校验：只认 on / off（留空 = 清除覆盖）
+  assert.equal(validateSettingsPatch({ enabled: 'off' }).ok, true)
+  assert.equal(validateSettingsPatch({ enabled: 'on' }).ok, true)
+  assert.equal(validateSettingsPatch({ enabled: '' }).ok, true, '留空 = 恢复默认')
+  assert.equal(validateSettingsPatch({ enabled: 'no' }).ok, false, '乱写的值必须拒，不能悄悄当关')
+})
+
+test('⑧ 总开关：off 会从 routes 的 GET 里如实报出来', async () => {
+  const saved = {}
+  const root = makeRoot({
+    editor: { edit: async (_entry, fn) => { Object.assign(saved, fn({})) } },
+  })
+  mod.default.apply(root, { enabled: 'off' })
+  try {
+    const route = settingsRoute()
+    const res = await call(route, getReq())
+    assert.equal(res.json.enabled, false, 'GET 必须说"现在是关的"，不许让人去翻 yaml')
+    assert.match(String(res.json.enabledHint || ''), /已关闭/, '还要说清"关掉后哪些东西不参与了"')
+  } finally {
+    mod.default.apply(makeRoot(), {})
+  }
 })
 
 /** mkdtemp 的目录名里不会有路径分隔符，直接给回去；这里只是让上面那行读起来不吓人 */
