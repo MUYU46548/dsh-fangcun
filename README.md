@@ -127,7 +127,8 @@ DSH 的**设置**面板里多了一节「方寸」（和其它插件的设置页
 
 章程哪一节没人写，它会**明说「真没写」**，并列出缺哪几节 —— 不替项目编目标。
 
-0.7.2 起只注入**固定记忆核心** `memory/core.md`（由方寸的钉住 claim 生成、硬上限 800 字、只放编号与一句话）；
+0.7.2 起只把**固定记忆核心** `memory/core.md` 放进 `fangcun_context` 的返回（由方寸的钉住 claim 生成、
+硬上限 800 字、只放编号与一句话）；**2026-12-07（0.7.23）起不再每轮挂 `systemPrompt.context`**，改为按需读。
 完整事故/教训留在归档，**不自动注入**，只报「另有 N 条」，要细节模型自己
 `memory_search` / `memory_read`。这是抄 Letta 的 core memory + Claude memory tool 的
 just-in-time —— 不是把几十万字或动态 top-5 每次都塞进上下文。

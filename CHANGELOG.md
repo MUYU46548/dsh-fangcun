@@ -1,5 +1,39 @@
 # 变更记录
 
+## 0.7.26（2026-12-12）· 项目记忆页进开工上下文；修一个让整次调用被拒的 schema 漏洞
+
+**新**：`fangcun_context` 多带一页「项目记忆（每个项目一页）」，排在项目简报与全局核心之前；
+缺页 / 草稿 / 过期分三态说明，草稿不冒充用户拍板。新增只读工具 `fangcun_project_memory`。
+
+**修（真机已复发）**：`shapeContext` 的返回里加了 `projectMemory`，`output.schema` 没声明它，
+宿主按 `additionalProperties: false` **拒掉整次调用**：
+`value.projectMemory is not a declared property (additionalProperties: false)`。
+后果不是少一格，是**开工注入整个失效** —— 所有项目的 `fangcun_context` 都在报错，
+项目记忆写得再准也送不到模型手里，记忆层等于没接上。
+
+**同批修**：`staleDays` 可能是 `null`，而 schema 声明 `integer`，同样会被拒；统一给整数 0。
+
+**验证**：`npm test` **239 / 0**。新增 ⑦d 把 `shapeContext` 的真实返回值**整棵**喂给 `output.schema`
+校验；原有 ⑦ / ⑦a / ⑦b / ⑦c 只验 schema 自身合法，抓不到这类“加字段忘声明”。
+
+## 0.7.25（2026-12-07）· 400 “refused as malformed” 根因：孤儿 tool 消息（开工头注入同步删除）
+
+**根因（本机 commandcode 6/6 复现）**：assistant 无 `tool_calls` / `tool_calls:[]` 后面跟着 tool 结果 →
+上游 400 “The model server refused the request as malformed”；与体积无关（<1KB 也复现）。
+孤儿来自 `@earendil-works/pi-ai` 的 openai-completions 转换：跳过被 abort 的 assistant，
+却无条件 push tool 结果。
+
+**修法**：新增 `lib/toolPairing.js`（纯函数），在 `lib/sessionGate.js` 的 `agent/pre-step` waterfall
+里对即将发出的 messages 做配对修复：丢掉孤儿 tool 消息、删掉没有结果的 tool-call 块；
+只做减法，不编造 arguments。
+
+**同时**：`buildHeaderInjection` 整段删除，`agent/created` 只留痕、不注入（2026-12-07 开工头废除）。
+**会话头注入不是 400 的成因** —— 与此改动无因果关系证明，别再把它写成因果。
+
+**验证**：`npm test` 238/0；`test/tool-pairing.test.mjs` 8 条；`test/hooks.test.mjs` ④ 断言会话建立时零注入。
+
+**尚未做**：已被 400 卡死的旧会话真机续聊验证（卡 `400request-body-did--bfde99e8`）。
+
 ## 0.7.24（2026-12-07）· 总开关（用户："插件设置里居然连开关都没有"）
 
 > 暮雨：「一个更大的问题，插件设置里居然连开关都没有。」

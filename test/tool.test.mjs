@@ -38,13 +38,14 @@ const byName = (tools) => Object.fromEntries(tools.map((t) => [t.name, t]))
 test('① 造出真工具，定义字段齐全', () => {
   const { deps } = fakeDeps()
   const tools = buildTools(deps)
-  assert.equal(tools.length, 18)
+  assert.equal(tools.length, 19)
   const t = byName(tools)
   assert.deepEqual(Object.keys(t).sort(), [
     'fangcun_audit_observe',
     'fangcun_card', 'fangcun_context', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
+    'fangcun_project_memory',
     // P24（2026-12-06）：问卷四口升为一等工具 + 观察事实口
     'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
     'fangcun_search', 'fangcun_tasks', 'fangcun_write',
@@ -78,6 +79,8 @@ test('② 只白名单转发：读只碰 list_tasks / get_task / list_logs / get
   assert.equal(TOOL_ROUTES.fangcun_memory_core, 'memory_core')
   assert.equal(TOOL_ROUTES.fangcun_memory_briefing, 'memory_briefing')
   assert.equal(TOOL_ROUTES.fangcun_memory_write, 'memory_write')
+  // 2026-12-11：每项目一页项目记忆（只读；不是 claim 检索）
+  assert.equal(TOOL_ROUTES.fangcun_project_memory, 'project_memory')
   // P24（2026-12-06）：问卷四口进白名单 —— 技能教了、工具没有，是 0 次调用的真因
   assert.equal(TOOL_ROUTES.fangcun_qn_list, 'qn_list')
   assert.equal(TOOL_ROUTES.fangcun_qn_get, 'qn_get')
@@ -474,6 +477,23 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
       ],
       hint: '',
     },
+    // 2026-12-11：每项目一页项目记忆；草稿状态也要进来，但要标明
+    project_memory: {
+      ok: true,
+      project: 'sitian',
+      name: '司天',
+      status: '草稿',
+      updated: '2026-12-11',
+      review: '',
+      reviewAgeDays: null,
+      stale: false,
+      missing: false,
+      file: 'memory/projects/sitian.md',
+      chars: 120,
+      truncated: false,
+      text: '# 司天 · 项目记忆\n\n## 是什么\n\n- 世界观地图可视化。\n\n## 下一步\n\n- 修标签重叠。',
+      hint: '状态是「草稿」：agent 生成、用户还没批；可以当线索，不能当用户拍板的规矩。',
+    },
   })
   const t = byName(buildTools(deps))
   const r = await t.fangcun_context.execute({ project: 'sitian' })
@@ -504,10 +524,14 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   assert.equal(r.memoryTruncated, false)
   assert.equal(r.memoryEnabled, true)
   assert.equal(r.memoryUnavailable, false)
+  // 2026-12-11：项目记忆页（一页）要在；草稿状态要保留
+  assert.equal(r.projectMemory.missing, false)
+  assert.equal(r.projectMemory.status, '草稿')
+  assert.match(r.projectMemory.text, /修标签重叠/)
 
-  // 五处是并行拉的（不串行）；get_log 只补最新那一条
+  // 七处是并行拉的（不串行）；get_log 只补最新那一条
   const parallel = calls.filter((c) => c.name !== 'get_log').map((c) => c.name).sort()
-  assert.deepEqual(parallel, ['decision_list', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter'])
+  assert.deepEqual(parallel, ['decision_list', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter', 'project_memory'])
   const getLogs = calls.filter((c) => c.name === 'get_log')
   assert.equal(getLogs.length, 1, '只为最新一条日志补下一步，不是整页拉')
 
@@ -532,6 +556,11 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   assert.equal(r.briefing[0].claim.includes('Word 成品已跑通'), true)
   assert.match(text, /这个项目的记忆/)
   assert.match(text, /Word 成品已跑通/)
+  // 2026-12-11：项目记忆页要排在项目简报之前（一页整体 > 碎片 claim）
+  assert.match(text, /项目记忆（每个项目一页/)
+  assert.match(text, /修标签重叠/)
+  assert.match(text, /草稿/)
+  assert.ok(text.indexOf('项目记忆（每个项目一页') < text.indexOf('这个项目的记忆'), '项目记忆页要排在项目简报前面')
   assert.ok(text.indexOf('这个项目的记忆') < text.indexOf('记忆核心'), '项目记忆要排在全局核心前面')
   // 记忆核心要真的出现在一屏里；归档只报数，不把标题/摘要塞进来
   assert.match(text, /记忆核心/)
@@ -965,6 +994,70 @@ test('⑦c parameters 必须是完整 JSON Schema：根上不许摊着属性名'
   }
   assert.deepEqual(bad, [],
     'parameters 必须是 { type:"object", properties:{…} } —— 交扁平映射等于把属性名摊到 schema 根部')
+})
+
+/**
+ * 把**真实返回值**喂给声明的 `output.schema`（2026-12-12 真机）。
+ *
+ * 病：`fangcun_context` 返回里多了一个 `projectMemory`，`output.schema` 没声明它，
+ * 宿主按 `additionalProperties:false` 拒掉**整次调用**：
+ *   `value.projectMemory is not a declared property (additionalProperties: false)`
+ * 于是"开工第一件事"直接报错，项目记忆再准也送不进去 —— 记忆的消费点整条断掉。
+ *
+ * ⚠ 原有 ⑦ / ⑦a / ⑦b / ⑦c 全绿也没抓到：它们只验 schema **自身**合法，
+ *   从没把 shape* 的返回值对照 schema 跑一遍。补的就是这台缺席的校验器。
+ */
+function collectValueSchemaMismatches(value, schema, at, out) {
+  if (!schema || typeof schema !== 'object') return
+  const type = schema.type
+  if (type === 'object') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      out.push(at + ' 应为对象，实际是 ' + (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value))
+      return
+    }
+    const props = schema.properties || {}
+    if (schema.additionalProperties === false) {
+      for (const k of Object.keys(value)) {
+        if (!Object.hasOwn(props, k)) out.push(at + '.' + k + ' 没在 output.schema 里声明（宿主会拒掉整次调用）')
+      }
+    }
+    for (const k of schema.required || []) {
+      if (!Object.hasOwn(value, k)) out.push(at + ' 缺必填字段 ' + k)
+    }
+    for (const [k, v] of Object.entries(props)) {
+      if (Object.hasOwn(value, k)) collectValueSchemaMismatches(value[k], v, at + '.' + k, out)
+    }
+    return
+  }
+  if (type === 'array') {
+    if (!Array.isArray(value)) { out.push(at + ' 应为数组，实际是 ' + typeof value); return }
+    if (schema.items) value.forEach((x, i) => collectValueSchemaMismatches(x, schema.items, at + '[' + i + ']', out))
+    return
+  }
+  if (type === 'string' && typeof value !== 'string') out.push(at + ' 应为字符串，实际是 ' + typeof value)
+  if (type === 'boolean' && typeof value !== 'boolean') out.push(at + ' 应为布尔，实际是 ' + typeof value)
+  if (type === 'integer' && !(typeof value === 'number' && Number.isInteger(value))) out.push(at + ' 应为整数，实际是 ' + JSON.stringify(value))
+  if (type === 'number' && !(typeof value === 'number' && Number.isFinite(value))) out.push(at + ' 应为数字，实际是 ' + JSON.stringify(value))
+}
+
+test('⑦d fangcun_context 的返回值必须整棵落在 output.schema 里（漏声明 = 整次调用被拒）', async () => {
+  const { deps } = fakeDeps({
+    project_charter: { mission: 'm', goal: '', scenario: '', boundary: '', structureMapAgeDays: 0 },
+    // reviewAgeDays 给 null 是最刁的一格：它曾经被 shapeContext 原样透出 null，
+    // 而 schema 里 integer 字段收到 null 同样会被拒。
+    project_memory: {
+      ok: true, project: 'sitian', name: '司天', status: '草稿', updated: '2026-12-12',
+      review: '', reviewAgeDays: null, stale: false, missing: false,
+      chars: 5, truncated: false, text: '# 页', hint: '',
+    },
+    memory_briefing: { ok: true, items: [{ id: 'm1', claim: 'c', type: '事实', confidence: 0.8 }] },
+    memory_core: { text: 'core', chars: 4, budget: 800, archived: 0, truncated: false, enabled: true },
+  })
+  const t = byName(buildTools(deps))
+  const r = await t.fangcun_context.execute({ project: 'sitian' })
+  const bad = []
+  collectValueSchemaMismatches(r, t.fangcun_context.output.schema, 'fangcun_context', bad)
+  assert.deepEqual(bad, [], '返回值与 output.schema 不一致 —— 宿主会拒掉整次工具调用（开工注入直接失效）')
 })
 
 
