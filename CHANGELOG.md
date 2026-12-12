@@ -2,6 +2,15 @@
 
 ## 0.7.26（2026-12-12）· 项目记忆页进开工上下文；修一个让整次调用被拒的 schema 漏洞
 
+**兼容（2026-12-12 · DSH 0.3.0-rc.1）**：宿主升级到 0.3.0-rc.1 后实测仍可用 —— 19 个工具全部注册、
+`fangcun_context` / `fangcun_card` / `fangcun_write` / `fangcun_project_memory` 真跑通过，
+插件包在 `plugin_manager list_bundles` 里没有 `incompatible-version`。
+逐条对过 0.2.2-rc.5 → 0.3.0-rc.1 的升级指南，**没有一条改到本插件用的面**
+（`webServer.register` / `systemPrompt.section` / `tools.register` / `session/event` / `agent/*` 钩子）。
+`engines.dsh` 保持只有下限 `>=0.2.1-rc.2`（不写上界，是因为 `<0.3.0` 会让插件在 0.3 上被静默跳过 ——
+`dsh-keep-awake@0.3.1` 就栽在这条上，实测已被拒绝加载）。
+`dsh.compatibility.dshReleases` 补记 `0.3.0-rc.1: verified`。
+
 **新**：`fangcun_context` 多带一页「项目记忆（每个项目一页）」，排在项目简报与全局核心之前；
 缺页 / 草稿 / 过期分三态说明，草稿不冒充用户拍板。新增只读工具 `fangcun_project_memory`。
 
