@@ -5,6 +5,7 @@
  * 钉四件事：
  *  ① 绑定：cwd 落在登记 repo 下才算；司天 / 绒花墨坊这类别的项目也要能绑；
  *  ② 写前闸：绑定项目 + write/edit/multi_edit + 没读 fangcun_context → deny；
+ *     记忆三刀 A（2026-12-14）：读过上下文但没按本项目读 fangcun_memory_briefing → deny（need-briefing）；
  *  ③ 阶段卡：stage_plan_propose 无 deck → deny；
  *  ④ turn-stopping：每 turn 最多 1 次，session 上限 3，回写/整理后不再 steer。
  */
@@ -15,7 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   bindProject, gateToolCall, isUnder, normalizePath,
-  TurnStopTracker, FILE_WRITE_TOOLS,
+  TurnStopTracker, FILE_WRITE_TOOLS, MEMORY_TOOL_SHORTS,
 } from '../lib/gate.js'
 import { projectReposOf } from '../lib/dispatch.js'
 import { installSessionGate } from '../lib/sessionGate.js'
@@ -46,7 +47,7 @@ test('② 写前闸：只 deny 绑定项目；没读 context 不放行', () => {
     const bad = gateToolCall({ ...base, tool, contextLoaded: false })
     assert.equal(bad.kind, 'deny', tool)
     assert.equal(bad.info.code, 'need-context')
-    const ok = gateToolCall({ ...base, tool, contextLoaded: true })
+    const ok = gateToolCall({ ...base, tool, contextLoaded: true, briefingLoaded: true })
     assert.equal(ok.kind, 'allow', tool)
   }
   // 未绑定：零影响
@@ -54,6 +55,40 @@ test('② 写前闸：只 deny 绑定项目；没读 context 不放行', () => {
   // 只读工具不受影响
   assert.equal(gateToolCall({ ...base, tool: 'read_file', contextLoaded: false }).kind, 'allow')
   assert.equal(FILE_WRITE_TOOLS.has('pwsh'), false, 'pwsh 分不出 ls/写文件，不许当成写闸')
+})
+
+// ── ②b 记忆三刀 A：读过上下文 ≠ 读过这个项目的规矩 ────────────────────
+test('②b 记忆三刀 A：context 读了、briefing 没读 → need-briefing；两样都读才放行', () => {
+  const base = { cwd: 'E:/CODE/CangKu/fangcun/desktop', projects: PROJECTS, tool: 'write' }
+
+  // 两条都缺 → 先报 need-context（一次只砸一个错，别让人猜先补哪条）
+  const bothMissing = gateToolCall({ ...base, contextLoaded: false, briefingLoaded: false })
+  assert.equal(bothMissing.info.code, 'need-context')
+
+  const need = gateToolCall({ ...base, contextLoaded: true, briefingLoaded: false })
+  assert.equal(need.kind, 'deny')
+  assert.equal(need.info.code, 'need-briefing')
+  // reason 必须点名工具与项目 id（否则 agent 不知道去哪补）
+  assert.match(need.reason, /fangcun_memory_briefing/)
+  assert.match(need.reason, /fangcun-base/)
+  assert.match(need.reason, /force: true/, '开关关着时要给出路')
+
+  // 两样都真读过：放行
+  assert.equal(gateToolCall({ ...base, contextLoaded: true, briefingLoaded: true }).kind, 'allow')
+
+  // 未绑定：零影响（只拦绑定项目）
+  assert.equal(gateToolCall({
+    cwd: 'C:/tmp', projects: PROJECTS, tool: 'write', contextLoaded: true, briefingLoaded: false,
+  }).kind, 'allow')
+
+  // 只读工具不受影响
+  assert.equal(gateToolCall({ ...base, tool: 'read_file', contextLoaded: true, briefingLoaded: false }).kind, 'allow')
+
+  // 短名白名单：插件名与 MCP 归一短名都算；search / organize 不算“读过本项目规矩”
+  assert.equal(MEMORY_TOOL_SHORTS.has('fangcun_memory_briefing'), true)
+  assert.equal(MEMORY_TOOL_SHORTS.has('memory_briefing'), true)
+  assert.equal(MEMORY_TOOL_SHORTS.has('fangcun_memory_search'), false)
+  assert.equal(MEMORY_TOOL_SHORTS.has('fangcun_memory_organize'), false)
 })
 
 test('③ 阶段卡：无 deck → deny；有 deck → allow', () => {
@@ -231,8 +266,16 @@ test('⑧ 假 ctx：三个钩子真的按预期 deny / inject / steer', async ()
   const deny = await handlers['tools/pre-execute']({ name: 'write', agent }, () => ({ kind: 'allow' }))
   assert.equal(deny.kind, 'deny')
   assert.equal(deny.info.code, 'need-context')
-  // 读过 context（由 index.js 的 session/event 转调 observe）→ 放
+  // 读过 context（由 index.js 的 session/event 转调 observe）→ 还差本项目规矩
   ctl.observe(session, { type: 'tool/call', data: { name: 'fangcun_context', turn: 1 } })
+  const needBrief = await handlers['tools/pre-execute']({ name: 'write', agent }, () => ({ kind: 'allow' }))
+  assert.equal(needBrief.kind, 'deny', '记忆三刀 A：读过上下文不等于读过规矩')
+  assert.equal(needBrief.info.code, 'need-briefing')
+  // 读**别的项目**的 briefing 不算数
+  ctl.observe(session, { type: 'tool/call', data: { name: 'fangcun_memory_briefing', arguments: { project: 'sitian' }, turn: 1 } })
+  assert.equal((await handlers['tools/pre-execute']({ name: 'write', agent }, () => ({ kind: 'allow' }))).kind, 'deny')
+  // 读本项目 → 放（这一次用 MCP 短名 + JSON 字符串参数，覆盖两条真实形态）
+  ctl.observe(session, { type: 'tool/call', data: { name: 'memory_briefing', arguments: JSON.stringify({ project: 'fangcun-base' }), turn: 1 } })
   const allow = await handlers['tools/pre-execute']({ name: 'write', agent }, () => ({ kind: 'allow' }))
   assert.equal(allow.kind, 'allow')
 

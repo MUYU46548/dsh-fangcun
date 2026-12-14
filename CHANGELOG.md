@@ -1,5 +1,23 @@
 # 变更记录
 
+## 0.7.28（2026-12-14）· 记忆三刀 A：写文件前必须读本项目规矩（need-briefing）
+
+**新**：现场闸加第二道 —— 绑定项目的会话，`write / edit / multi_edit / apply_patch / notebook_edit`
+之前，除了 `fangcun_context`，还必须**显式**调一次 `fangcun_memory_briefing`（传本项目 id）。
+只认「参数 `project` == 按 cwd 解析出的绑定项目」的调用；读别的项目的 briefing 不算数。
+判定仍是纯函数（`gate.js#MEMORY_TOOL_SHORTS` / `gateToolCall({ briefingLoaded })`），
+接线在 `sessionGate.js`（从 `tool/call` 的 `data.arguments` 记账 —— 与 `cards.js` / `scopes.js`
+同一处实测来源；JSON 字符串参数也兜住）。
+
+**为什么**：项目专属的纪律 / 事故 / 偏好 claim 一直只靠规则段“教”，没有任何闸；
+agent 可以直接改文件，读完章程没读规矩照样开工。这道闸**不改注入**（2026-12-07 判决继续有效），
+只强制一次显式读取并留下调用记录。
+
+**不做什么**：不 ask、不评分、不自动注入；未绑定会话零影响；派单包（§6c）不动。
+
+**验证**：`npm test` **241 / 0**；新增 ②b 与 ⑧ 的接线用例（绑定 + 读上下文 + 未读本项目 briefing → deny；
+读别的项目仍 deny；读本项目 → allow；未绑定 → allow；reason 含工具名与项目 id）。
+
 ## 0.7.27（2026-12-14）· 代码事实进开工上下文：HEAD / 工作区脏文件数
 
 **新**：`fangcun_context` 多带一段「代码事实」—— 来自方寸新工具 `git_facts` 的
