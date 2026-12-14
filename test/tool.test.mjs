@@ -1155,6 +1155,7 @@ test('⑬ 四个提议口：参数校验在客户端就拦，别让模型撞墙�
     questions: [{
       id: 'S1', ask: '选哪个？', line: '选 A 后不许再出现 B 分支',
       options: [{ k: 'A', t: '做', d: '要花两天' }, { k: 'B', t: '不做', d: '以后还得再问一次' }],
+      opinion: 'A：夹具里只有 1 条路，先做成',
     }],
   })
   assert.equal(qn.tool, 'qn_propose')
@@ -1166,6 +1167,7 @@ test('⑬ 四个提议口：参数校验在客户端就拦，别让模型撞墙�
     questions: [{
       id: 'S1', line: 'l',
       options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }],
+      opinion: 'A：夹具里只有 1 条路',
       ...patch,
     }],
   })
@@ -1176,6 +1178,11 @@ test('⑬ 四个提议口：参数校验在客户端就拦，别让模型撞墙�
     () => writeCallOf(qnBase({ options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b' }] })),
     /代价说明/,
   )
+  // 2026-12-14（卡 67bcf48c）：意见必填、必须点名选项、必须带数字/路径
+  assert.throws(() => writeCallOf(qnBase({ opinion: '' })), /缺【意见】/)
+  assert.throws(() => writeCallOf(qnBase({ opinion: '都行，看你' })), /没点名推荐/)
+  assert.throws(() => writeCallOf(qnBase({ opinion: 'A：这样更好' })), /可核对的事实/)
+  assert.throws(() => writeCallOf(qnBase({ opinion: 'C：C 最好，夹具 3 条' })), /没点名推荐/)
   assert.throws(() => writeCallOf({ action: 'qn_propose', title: '', questions: [] }), /title/)
 
   // 决策：**不接受 status**（自批是这套闸要防的第一件事）
@@ -1220,7 +1227,7 @@ test('⑭ 四个提议口真的会被转发到方寸（不是写好了却没人�
 
   const r1 = await t.fangcun_write.execute({
     action: 'qn_propose', title: '一卷',
-    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }], opinion: 'A：夹具里只有 1 条路' }],
   })
   assert.equal(calls.at(-1).name, 'qn_propose', '问卷口要真的走方寸 qn_propose')
   assert.equal(r1.ok, true)
@@ -1301,7 +1308,7 @@ test('②c 问口四件套：一等工具真的转发到 qn_*，参数不齐当�
 
   await t.fangcun_qn_propose.execute({
     title: 'd2', project: 'p',
-    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }], opinion: 'A：夹具里只有 1 条路' }],
   })
   assert.equal(calls.at(-1).name, 'qn_propose')
   // 缺 id / 选项少于 2 / 缺代价 / 缺验收线：当场抛，不落半份卷
@@ -1311,6 +1318,13 @@ test('②c 问口四件套：一等工具真的转发到 qn_*，参数不齐当�
   await assert.rejects(() => t.fangcun_qn_propose.execute({
     title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a' }, { k: 'B', t: 'b', d: 'd' }] }],
   }), /代价/)
+  // 2026-12-14（卡 67bcf48c）：没给意见 / 意见漂 / 意见里没事实 —— 三种都要在客户端就拒
+  await assert.rejects(() => t.fangcun_qn_propose.execute({
+    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+  }), /缺【意见】/)
+  await assert.rejects(() => t.fangcun_qn_propose.execute({
+    title: 'x', questions: [{ id: 'S1', line: 'l', opinion: '看你', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+  }), /没点名推荐/)
   await assert.rejects(() => t.fangcun_qn_get.execute({}), /deck/)
 
   await t.fangcun_qn_bank_import.execute({ project: 'p', source: 's', questions: [{ ask: 'q1' }] })
@@ -1328,7 +1342,7 @@ test('②d 问口没连上方寸：回“没连上”，不假装已经出好了
   assert.equal(r.connected, false)
   assert.match(r.text, /未连接/)
   const p = await t.fangcun_qn_propose.execute({
-    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }] }],
+    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }], opinion: 'A：夹具里只有 1 条路' }],
   })
   assert.equal(p.ok, false)
   assert.match(p.text, /没有落盘/)
