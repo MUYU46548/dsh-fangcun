@@ -494,6 +494,25 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
       text: '# 司天 · 项目记忆\n\n## 是什么\n\n- 世界观地图可视化。\n\n## 下一步\n\n- 修标签重叠。',
       hint: '状态是「草稿」：agent 生成、用户还没批；可以当线索，不能当用户拍板的规矩。',
     },
+    // 2026-12-14（卡 `1213-方寸还在丢东西--记不住项目司-e2df34de`）：
+    // 司天两小时 62M token 的事故 —— 卡上写「已修」，磁盘上是未提交重写。
+    git_facts: {
+      ok: true,
+      project: 'sitian',
+      repo: 'E:/CODE/CangKu/SiTian',
+      branch: 'main',
+      head: '2d572fcef4239d0c28f4abb0db03add441e33da0',
+      headShort: '2d572fc',
+      subject: '几何：Laplacian 由 3 次改为 40 次',
+      committedAt: '2026-12-13T18:13:59+08:00',
+      dirtyCount: 551,
+      dirtyModified: 0,
+      dirtyUntracked: 551,
+      dirtySample: ['?? build/ab/'],
+      lastCommitFiles: 1,
+      reason: '',
+      readOnly: '只读：只跑 git rev-parse / log / status',
+    },
   })
   const t = byName(buildTools(deps))
   const r = await t.fangcun_context.execute({ project: 'sitian' })
@@ -530,8 +549,9 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   assert.match(r.projectMemory.text, /修标签重叠/)
 
   // 七处是并行拉的（不串行）；get_log 只补最新那一条
+  // 2026-12-14：第八处是 git_facts（代码事实），与其余七处并行
   const parallel = calls.filter((c) => c.name !== 'get_log').map((c) => c.name).sort()
-  assert.deepEqual(parallel, ['decision_list', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter', 'project_memory'])
+  assert.deepEqual(parallel, ['decision_list', 'git_facts', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter', 'project_memory'])
   const getLogs = calls.filter((c) => c.name === 'get_log')
   assert.equal(getLogs.length, 1, '只为最新一条日志补下一步，不是整页拉')
 
@@ -562,6 +582,13 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   assert.match(text, /草稿/)
   assert.ok(text.indexOf('项目记忆（每个项目一页') < text.indexOf('这个项目的记忆'), '项目记忆页要排在项目简报前面')
   assert.ok(text.indexOf('这个项目的记忆') < text.indexOf('记忆核心'), '项目记忆要排在全局核心前面')
+  // 2026-12-14：代码事实（HEAD / 工作区脏文件数）必须进包，且是卡片格式那一行
+  assert.equal(r.gitFacts.available, true)
+  assert.equal(r.gitFacts.head, '2d572fc')
+  assert.equal(r.gitFacts.dirtyCount, 551)
+  assert.match(text, /代码事实：HEAD=2d572fc（几何：Laplacian 由 3 次改为 40 次）· 工作区脏 551 文件/)
+  assert.match(text, /其中已跟踪改动 0 · 未跟踪 551/)
+  assert.match(text, /未提交改动|卡里写的「已修」/)
   // 记忆核心要真的出现在一屏里；归档只报数，不把标题/摘要塞进来
   assert.match(text, /记忆核心/)
   assert.match(text, /D1 征询≠授权/)
@@ -653,6 +680,53 @@ test('⑦e 续接注入：原文进包、超 6000 字截断并标「已截断」
   assert.match(text, /已截断/)
   assert.match(text, /拆四样/)
   assert.doesNotMatch(text, /卡1/, '续接注入不许把卡墙带回来')
+})
+
+// ── ⑦f 代码事实读不到：说「没拉到」，绝不说「工作区脏 0」 ──────────────
+test('⑦f 代码事实读不到（没 repo / 旧方寸）：明说没拉到，绝不回「工作区脏 0 文件」', async () => {
+  const { deps } = fakeDeps({
+    project_charter: { mission: 'M' },
+    git_facts: {
+      ok: false,
+      project: 'x',
+      repo: '',
+      branch: '',
+      head: '',
+      headShort: '',
+      subject: '',
+      committedAt: '',
+      dirtyCount: -1,
+      dirtyModified: -1,
+      dirtyUntracked: -1,
+      dirtySample: [],
+      lastCommitFiles: -1,
+      reason: '项目没登记工作目录（registry.yaml 的 repo 为空）-- 没有代码可查，这不等于"工作区干净"。',
+      readOnly: '只读',
+    },
+  })
+  const t = byName(buildTools(deps))
+  const r = await t.fangcun_context.execute({ project: 'x' })
+  assert.equal(r.gitFacts.available, false)
+  assert.equal(r.gitFacts.dirtyCount, -1, '读不到不许回 0')
+  const text = t.fangcun_context.output.render({}, r)[0].text
+  assert.match(text, /代码事实：/)
+  assert.match(text, /没拉到/)
+  assert.match(text, /没登记工作目录/)
+  assert.doesNotMatch(text, /工作区脏 0 文件/, '这是最要命的一句：读不到不能写成干净')
+
+  // 老版方寸根本没有 git_facts：调用直接失败，也不能因此判「没连上」
+  const old = {
+    async callTool(name) {
+      if (name === 'git_facts') throw new Error('unknown tool')
+      if (name === 'project_charter') return { content: [{ type: 'text', text: JSON.stringify({ mission: 'M' }) }] }
+      throw new Error('boom')
+    },
+  }
+  const t2 = byName(buildTools(old))
+  const r2 = await t2.fangcun_context.execute({ project: 'x' })
+  assert.equal(r2.connected, true, '旧方寸缺一个口仍算连上')
+  assert.equal(r2.gitFacts.available, false)
+  assert.match(r2.gitFacts.reason, /旧版本|没有 git_facts/)
 })
 
 
