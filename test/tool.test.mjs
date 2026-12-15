@@ -1152,10 +1152,16 @@ test('⑬ 四个提议口：参数校验在客户端就拦，别让模型撞墙�
   const qn = writeCallOf({
     action: 'qn_propose',
     title: '取舍卷',
+    glossary: [{ term: '夹具', plain: '测试用的固定数据' }],
     questions: [{
       id: 'S1', ask: '选哪个？', line: '选 A 后不许再出现 B 分支',
-      options: [{ k: 'A', t: '做', d: '要花两天' }, { k: 'B', t: '不做', d: '以后还得再问一次' }],
+      options: [
+        { k: 'A', t: '做', d: '要花两天', daily: '明天按这个方向做', rollback: '改回只需重新答一次' },
+        { k: 'B', t: '不做', d: '以后还得再问一次', daily: '明天不做这一项', rollback: '改回只需重新答一次' },
+      ],
       opinion: 'A：夹具里只有 1 条路，先做成',
+      now: '现在还没定（夹具 1 条）',
+      notAnswer: '不答就继续挂着',
     }],
   })
   assert.equal(qn.tool, 'qn_propose')
@@ -1164,9 +1170,15 @@ test('⑬ 四个提议口：参数校验在客户端就拦，别让模型撞墙�
   // 问卷：缺 id / 只一个选项 / 选项没代价 / 没验收线 —— 四种都要抛
   const qnBase = (patch) => ({
     action: 'qn_propose', title: 't',
+    glossary: [{ term: '夹具', plain: '测试用的固定数据' }],
     questions: [{
       id: 'S1', line: 'l',
-      options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }],
+      now: '现在还没定（夹具 1 条）',
+      notAnswer: '不答就继续挂着',
+      options: [
+        { k: 'A', t: 'a', d: 'd', daily: '明天按 A 走', rollback: '重新答一次即可改回' },
+        { k: 'B', t: 'b', d: 'd', daily: '明天按 B 走', rollback: '重新答一次即可改回' },
+      ],
       opinion: 'A：夹具里只有 1 条路',
       ...patch,
     }],
@@ -1175,7 +1187,10 @@ test('⑬ 四个提议口：参数校验在客户端就拦，别让模型撞墙�
   assert.throws(() => writeCallOf(qnBase({ options: [{ k: 'A', t: 'a', d: 'd' }] })), /至少要 2 个/)
   assert.throws(() => writeCallOf(qnBase({ line: '' })), /验收线/)
   assert.throws(
-    () => writeCallOf(qnBase({ options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b' }] })),
+    () => writeCallOf(qnBase({ options: [
+      { k: 'A', t: 'a', d: 'd', daily: '明天按 A 走', rollback: '重新答一次即可改回' },
+      { k: 'B', t: 'b', daily: '明天按 B 走', rollback: '重新答一次即可改回' },
+    ] })),
     /代价说明/,
   )
   // 2026-12-14（卡 67bcf48c）：意见必填、必须点名选项、必须带数字/路径
@@ -1227,7 +1242,8 @@ test('⑭ 四个提议口真的会被转发到方寸（不是写好了却没人�
 
   const r1 = await t.fangcun_write.execute({
     action: 'qn_propose', title: '一卷',
-    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }], opinion: 'A：夹具里只有 1 条路' }],
+    glossary: [{ term: '夹具', plain: '测试用的固定数据' }],
+    questions: [{ id: 'S1', line: 'l', now: '现在还没定（夹具 1 条）', notAnswer: '不答就继续挂着', options: [{ k: 'A', t: 'a', d: 'd', daily: '明天按 A 走', rollback: '重新答一次即可改回' }, { k: 'B', t: 'b', d: 'd', daily: '明天按 B 走', rollback: '重新答一次即可改回' }], opinion: 'A：夹具里只有 1 条路' }],
   })
   assert.equal(calls.at(-1).name, 'qn_propose', '问卷口要真的走方寸 qn_propose')
   assert.equal(r1.ok, true)
@@ -1308,7 +1324,8 @@ test('②c 问口四件套：一等工具真的转发到 qn_*，参数不齐当�
 
   await t.fangcun_qn_propose.execute({
     title: 'd2', project: 'p',
-    questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }], opinion: 'A：夹具里只有 1 条路' }],
+    glossary: [{ term: '夹具', plain: '测试用的固定数据' }],
+    questions: [{ id: 'S1', line: 'l', now: '现在还没定（夹具 1 条）', notAnswer: '不答就继续挂着', options: [{ k: 'A', t: 'a', d: 'd', daily: '明天按 A 走', rollback: '重新答一次即可改回' }, { k: 'B', t: 'b', d: 'd', daily: '明天按 B 走', rollback: '重新答一次即可改回' }], opinion: 'A：夹具里只有 1 条路' }],
   })
   assert.equal(calls.at(-1).name, 'qn_propose')
   // 缺 id / 选项少于 2 / 缺代价 / 缺验收线：当场抛，不落半份卷
@@ -1342,7 +1359,8 @@ test('②d 问口没连上方寸：回“没连上”，不假装已经出好了
   assert.equal(r.connected, false)
   assert.match(r.text, /未连接/)
   const p = await t.fangcun_qn_propose.execute({
-    title: 'x', questions: [{ id: 'S1', line: 'l', options: [{ k: 'A', t: 'a', d: 'd' }, { k: 'B', t: 'b', d: 'd' }], opinion: 'A：夹具里只有 1 条路' }],
+    title: 'x', glossary: [{ term: '夹具', plain: '测试用的固定数据' }],
+    questions: [{ id: 'S1', line: 'l', now: '现在还没定（夹具 1 条）', notAnswer: '不答就继续挂着', options: [{ k: 'A', t: 'a', d: 'd', daily: '明天按 A 走', rollback: '重新答一次即可改回' }, { k: 'B', t: 'b', d: 'd', daily: '明天按 B 走', rollback: '重新答一次即可改回' }], opinion: 'A：夹具里只有 1 条路' }],
   })
   assert.equal(p.ok, false)
   assert.match(p.text, /没有落盘/)
