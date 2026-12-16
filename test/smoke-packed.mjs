@@ -99,6 +99,12 @@ assert.ok(widgetJs.includes('方寸未安装'), '没装本体要在挂件上直�
 assert.ok(widgetJs.includes('downloadUrl'), '下载地址由接口下发，挂件要接住并给入口')
 assert.equal(typeof health.fangcun?.installed, 'boolean', 'health 要报本机到底装没装方寸')
 
+// 发布包必须带上客户端半（0.7.0 起设置页靠它；只验服务端会让 files 漏了 client.js 也全绿）
+assert.ok(pkg.files.includes('client.js'), 'package.json files 必须包含 client.js（npm pack 才带它）')
+const clientSrc = fs.readFileSync(path.join(pkgDir, 'client.js'), 'utf-8')
+assert.ok(clientSrc.includes('__ModuleLoader__.load'), 'client.js 必须是 DSH 模块壳（不是空文件/旧版）')
+assert.ok(clientSrc.includes('settings.section'), 'client.js 要注册设置页一节（方寸设置入口）')
+
 // 用量接线：宿主给的是 Session 对象，落地必须是真 id（不是 [object Object]）
 const emit = listeners.get('session/event')
 assert.equal(typeof emit, 'function', '必须订阅 session/event')

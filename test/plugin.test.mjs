@@ -171,11 +171,13 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.equal(registered.length, mod.ROUTES.length)
   assert.equal(registered[0].path, '/fangcun/health.json')
   // 2026-12-16（D-549）：DSH 内聊项目 / 开始项目规划命令 —— 只把一条用户消息交给当前会话的 agent。
-  assert.equal(commandDefs.length, 2)
+  assert.equal(commandDefs.length, 3)
   assert.equal(commandDefs[0].name, 'fangcun-chat')
   assert.equal(commandDefs[1].name, 'fangcun-plan')
+  assert.equal(commandDefs[2].name, 'fangcun-save')
   const chatCommand = commandDefs.find((d) => d.name === 'fangcun-chat')
   const planCommand = commandDefs.find((d) => d.name === 'fangcun-plan')
+  const saveCommand = commandDefs.find((d) => d.name === 'fangcun-save')
   const followups = []
   const reply = await chatCommand.handler({
     agent: { followup: (m) => { followups.push(m) } },
@@ -205,6 +207,22 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.match(planFollowups[0].content[0].text, /不要替用户批准规划/)
   assert.equal((await planCommand.handler({ rawInput: '' })).kind, 'error')
   assert.equal((await planCommand.handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
+
+  // 结论回写（2026-12-16 · D-549 续作）：用户点名才触发，交给当前会话经 fangcun_write 回写。
+  const saveFollowups = []
+  const saveReply = await saveCommand.handler({
+    agent: { followup: (m) => { saveFollowups.push(m) } },
+    rawInput: 'demo 结论是先把入口收成一条',
+  })
+  assert.equal(saveReply.kind, 'success')
+  assert.equal(saveFollowups.length, 1)
+  assert.equal(saveFollowups[0].role, 'user')
+  assert.equal(saveFollowups[0].source.kind, 'user')
+  assert.match(saveFollowups[0].content[0].text, /fangcun_write/)
+  assert.match(saveFollowups[0].content[0].text, /decision_propose/)
+  assert.match(saveFollowups[0].content[0].text, /先把入口收成一条/)
+  assert.equal((await saveCommand.handler({ rawInput: 'demo' })).kind, 'error')
+  assert.equal((await saveCommand.handler({ agent: {}, rawInput: 'demo 结论' })).kind, 'error')
 })
 
 /**
@@ -716,6 +734,8 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
   try {
     const commands = []
     const created = []
+    const resumed = []
+    const liveAgents = new Map()
     const followups = []
     const titles = []
     const attached = []
@@ -749,6 +769,16 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
                 },
               }
             },
+            get: (id) => liveAgents.get(id),
+            resume: async (opts) => {
+              resumed.push(opts)
+              const agent = {
+                session: { id: opts.resumeSessionId },
+                followup: (m) => { followups.push(m) },
+              }
+              liveAgents.set(opts.resumeSessionId, agent)
+              return { agent }
+            },
           }
         }
         if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
@@ -770,10 +800,10 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
       },
     }
     mod.default.apply(fakeRoot, { dataDir: tmp })
-    assert.equal(commands.length, 2, '必须注册 fangcun-chat 与 fangcun-plan 命令')
+    assert.equal(commands.length, 3, '必须注册 fangcun-chat / fangcun-plan / fangcun-save 命令')
     const chatCommand = commands.find((d) => d.name === 'fangcun-chat')
     const planCommand = commands.find((d) => d.name === 'fangcun-plan')
-    assert.ok(chatCommand && planCommand, '两个命令都要注册')
+    assert.ok(chatCommand && planCommand, '聊天与规划命令都要注册')
 
     const reply = await chatCommand.handler({ rawInput: '--new demo 现在卡在哪' })
     assert.equal(reply.kind, 'success', JSON.stringify(reply))
@@ -804,6 +834,29 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     assert.equal(rows[0].cwd, path.resolve(repo))
     assert.equal(rows[0].title, '聊项目 · demo')
 
+    // 续开（--resume）：先从映射找本项目会话，再经 agents.resume 或已 live 的 agent 投递；
+    // 不新建会话、不新建第三处 agents.create。
+    const resumedReply = await chatCommand.handler({ rawInput: '--resume demo 接着聊入口' })
+    assert.equal(resumedReply.kind, 'success', JSON.stringify(resumedReply))
+    assert.equal(created.length, 1, '--resume 不许新建会话')
+    assert.equal(resumed.length, 1)
+    assert.equal(resumed[0].resumeSessionId, opts.sessionId)
+    assert.equal(followups.length, 2)
+    assert.match(followups[1].content[0].text, /fangcun_context/)
+    assert.match(followups[1].content[0].text, /接着聊入口/)
+    assert.equal(followups[1].source.kind, 'user')
+    const liveReply = await chatCommand.handler({ rawInput: '--resume demo 再补一句' })
+    assert.equal(liveReply.kind, 'success', JSON.stringify(liveReply))
+    assert.equal(resumed.length, 1, '已 live 的会话直接复用，不再 resume 一次')
+    assert.equal(followups.length, 3)
+    assert.match(followups[2].content[0].text, /再补一句/)
+    const noMap = await chatCommand.handler({ rawInput: '--resume nope 聊点' })
+    assert.equal(noMap.kind, 'error')
+    assert.match(noMap.text, /还没有「nope」/)
+    const bothFlags = await chatCommand.handler({ rawInput: '--new --resume demo hi' })
+    assert.equal(bothFlags.kind, 'error')
+    assert.match(bothFlags.text, /不能同时用/)
+
     const missing = await chatCommand.handler({ rawInput: '--new' })
     assert.equal(missing.kind, 'error', '--new 没项目 id 不许瞎建')
     assert.equal(created.length, 1, '缺参数不调用 agents.create')
@@ -816,11 +869,11 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     assert.match(planOpts.sessionId, /^fangcun-plan-/, '会话 id 必须能看出是规划会话')
     assert.equal(planOpts.meta.cwd, path.resolve(tmp), '规划会话 cwd 落在数据根，才能写 task-data/规划')
     assert.equal(planOpts.meta.agentPreset, 'standard', '规划会话用宿主默认 Agent 档')
-    assert.equal(followups.length, 2, '规划会话也把启动消息交给 agent')
-    assert.match(followups[1].content[0].text, /先问清楚/)
-    assert.match(followups[1].content[0].text, /没问清之前不要写/)
-    assert.match(followups[1].content[0].text, /task-data\/规划\/demo\.md/)
-    assert.match(followups[1].content[0].text, /先把最小成品问清/)
+    assert.equal(followups.length, 4, '规划会话也把启动消息交给 agent')
+    assert.match(followups[3].content[0].text, /先问清楚/)
+    assert.match(followups[3].content[0].text, /没问清之前不要写/)
+    assert.match(followups[3].content[0].text, /task-data\/规划\/demo\.md/)
+    assert.match(followups[3].content[0].text, /先把最小成品问清/)
     assert.deepEqual(titles, ['聊项目 · demo', '规划 · demo'])
     assert.equal(attached.length, 2)
     assert.equal(attached[1][0], path.resolve(tmp))
@@ -831,6 +884,17 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     assert.equal(planRows[1].kind, 'plan')
     assert.equal(planRows[1].title, '规划 · demo')
     assert.equal(planRows[1].cwd, path.resolve(tmp))
+    const planResume = await planCommand.handler({ rawInput: '--resume demo 继续上次规划' })
+    assert.equal(planResume.kind, 'success', JSON.stringify(planResume))
+    assert.equal(resumed.length, 2)
+    assert.equal(resumed[1].resumeSessionId, planOpts.sessionId, '规划 --resume 优先选 kind=plan 的会话')
+    assert.equal(followups.length, 5)
+    assert.match(followups[4].content[0].text, /继续上次规划/)
+    assert.match(followups[4].content[0].text, /没问清之前不要写/)
+    assert.match(planResume.text, /续开规划会话/)
+    const planNoMap = await planCommand.handler({ rawInput: '--resume nope' })
+    assert.equal(planNoMap.kind, 'error')
+    assert.match(planNoMap.text, /规划会话记录/)
     const missingPlan = await planCommand.handler({ rawInput: '--new' })
     assert.equal(missingPlan.kind, 'error', '规划缺项目 id 不许瞎建')
     assert.equal(created.length, 2, '缺参数不调用 agents.create')

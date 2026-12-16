@@ -1,18 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  buildProjectChatPrompt, buildProjectPlanPrompt,
-  parseProjectChatInput, parseProjectPlanInput,
+  buildProjectChatPrompt, buildProjectPlanPrompt, buildProjectSavePrompt,
+  parseProjectChatInput, parseProjectPlanInput, pickProjectSession,
 } from '../lib/chat.js'
 
 test('聊项目命令输入：项目 id + 可选第一句', () => {
-  assert.deepEqual(parseProjectChatInput(''), { project: '', firstLine: '', newSession: false })
-  assert.deepEqual(parseProjectChatInput('   '), { project: '', firstLine: '', newSession: false })
-  assert.deepEqual(parseProjectChatInput('demo'), { project: 'demo', firstLine: '', newSession: false })
-  assert.deepEqual(parseProjectChatInput('demo 这个项目卡在哪？'), { project: 'demo', firstLine: '这个项目卡在哪？', newSession: false })
-  assert.deepEqual(parseProjectChatInput('  demo   第一行\n第二行  '), { project: 'demo', firstLine: '第一行\n第二行', newSession: false })
-  assert.deepEqual(parseProjectChatInput('--new demo 现在卡在哪'), { project: 'demo', firstLine: '现在卡在哪', newSession: true })
-  assert.deepEqual(parseProjectChatInput('  --new   demo  '), { project: 'demo', firstLine: '', newSession: true })
+  assert.deepEqual(parseProjectChatInput(''), { project: '', firstLine: '', newSession: false, resume: false })
+  assert.deepEqual(parseProjectChatInput('   '), { project: '', firstLine: '', newSession: false, resume: false })
+  assert.deepEqual(parseProjectChatInput('demo'), { project: 'demo', firstLine: '', newSession: false, resume: false })
+  assert.deepEqual(parseProjectChatInput('demo 这个项目卡在哪？'), { project: 'demo', firstLine: '这个项目卡在哪？', newSession: false, resume: false })
+  assert.deepEqual(parseProjectChatInput('  demo   第一行\n第二行  '), { project: 'demo', firstLine: '第一行\n第二行', newSession: false, resume: false })
+  assert.deepEqual(parseProjectChatInput('--new demo 现在卡在哪'), { project: 'demo', firstLine: '现在卡在哪', newSession: true, resume: false })
+  assert.deepEqual(parseProjectChatInput('  --new   demo  '), { project: 'demo', firstLine: '', newSession: true, resume: false })
+  assert.deepEqual(parseProjectChatInput('--resume demo 接着聊入口'), { project: 'demo', firstLine: '接着聊入口', newSession: false, resume: true })
+  assert.deepEqual(parseProjectChatInput('  --resume   demo  '), { project: 'demo', firstLine: '', newSession: false, resume: true })
+  assert.deepEqual(parseProjectChatInput('--new --resume demo x'), { project: 'demo', firstLine: 'x', newSession: true, resume: true })
 })
 
 test('聊项目启动消息：先读上下文；只聊不自动写卡', () => {
@@ -30,9 +33,34 @@ test('聊项目启动消息：先读上下文；只聊不自动写卡', () => {
 })
 
 test('规划命令输入：项目 id + 关注点 + --new', () => {
-  assert.deepEqual(parseProjectPlanInput(''), { project: '', focus: '', newSession: false })
-  assert.deepEqual(parseProjectPlanInput('demo 先把切片状态做对'), { project: 'demo', focus: '先把切片状态做对', newSession: false })
-  assert.deepEqual(parseProjectPlanInput('--new demo 先问清最小成品'), { project: 'demo', focus: '先问清最小成品', newSession: true })
+  assert.deepEqual(parseProjectPlanInput(''), { project: '', focus: '', newSession: false, resume: false })
+  assert.deepEqual(parseProjectPlanInput('demo 先把切片状态做对'), { project: 'demo', focus: '先把切片状态做对', newSession: false, resume: false })
+  assert.deepEqual(parseProjectPlanInput('--new demo 先问清最小成品'), { project: 'demo', focus: '先问清最小成品', newSession: true, resume: false })
+  assert.deepEqual(parseProjectPlanInput('--resume demo 继续上次规划'), { project: 'demo', focus: '继续上次规划', newSession: false, resume: true })
+})
+
+test('会话映射选行：优先本轮 preferredKind，不猜别项目', () => {
+  const rows = [
+    { project: 'demo', sessionId: 's-chat', kind: 'chat', title: '聊项目 · demo' },
+    { project: 'other', sessionId: 's-other', kind: 'chat', title: '聊项目 · other' },
+    { project: 'demo', sessionId: 's-plan', kind: 'plan', title: '规划 · demo' },
+  ]
+  assert.equal(pickProjectSession(rows, 'demo', 'chat').sessionId, 's-chat')
+  assert.equal(pickProjectSession(rows, 'demo', 'plan').sessionId, 's-plan')
+  assert.equal(pickProjectSession(rows, 'demo', 'missing').sessionId, 's-plan', '没有同类就退回最近一条本项目会话')
+  assert.equal(pickProjectSession(rows, 'nope', 'chat'), null)
+  assert.equal(pickProjectSession([{ project: 'demo' }], 'demo', 'chat'), null, '没有 sessionId 不算')
+})
+
+test('结论回写消息：点名 fangcun_write / decision_propose 只能待审批', () => {
+  const text = buildProjectSavePrompt('sitian', '先做入口一条，不再铺第二摊')
+  assert.match(text, /项目「sitian」/)
+  assert.match(text, /fangcun_search \/ fangcun_card/)
+  assert.match(text, /fangcun_write/)
+  assert.match(text, /decision_propose/)
+  assert.match(text, /待审批/)
+  assert.match(text, /不要替项目编/)
+  assert.match(text, /结论原文：先做入口一条，不再铺第二摊/)
 })
 
 test('规划启动消息：先问清再写规划，绝不先写文件', () => {
