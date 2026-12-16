@@ -15,6 +15,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -29,6 +30,64 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf-8').replace(/\r\n/g, '\n')
 const pkg = JSON.parse(read('package.json'))
 const mod = await import(pathToFileURL(path.join(ROOT, 'lib/index.js')).href)
+
+/**
+ * 假方寸 MCP（只实现 initialize + planning_taskbook）：验证插件真的去方寸取任务书，
+ * 而不是在插件里另造第二套规划规则。
+ */
+async function withPlanningPipe(reply, fn) {
+  let current = reply || {}
+  const calls = []
+  const pipe = `\\\\.\\pipe\\dsh-fangcun-test-plan-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  const server = net.createServer((socket) => {
+    socket.setEncoding('utf8')
+    let buf = ''
+    socket.on('data', (chunk) => {
+      buf += chunk
+      let idx
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim()
+        buf = buf.slice(idx + 1)
+        if (!line) continue
+        let req
+        try { req = JSON.parse(line) } catch { continue }
+        if (req.method === 'initialize') {
+          socket.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'fake-fangcun', version: 'test' } } }) + '\n')
+          continue
+        }
+        if (req.method !== 'tools/call') continue
+        const name = String(req.params && req.params.name || '')
+        const args = (req.params && req.params.arguments) || {}
+        calls.push({ name, args })
+        let result
+        if (name === 'planning_taskbook') {
+          if (current && current.ok === false) {
+            result = { content: [{ type: 'text', text: JSON.stringify({ ok: false, stage: current.stage || 'issue', error: current.error || '本轮问卷还没走完' }) }], isError: true }
+          } else {
+            const taskBook = (current && current.taskBook) || '方寸同源规划任务书（fixture）\n<!-- fc-plan v1\nmode: artifact\n-->\n先无条件刷新现状包\n写 task-data/规划/demo.md\n## 交付物切片\n## 风险与依赖\n不要替用户批准规划'
+            result = { content: [{ type: 'text', text: JSON.stringify({ ok: true, project: args.project, taskBook, approvedDeck: 'deck-test' }) }] }
+          }
+        } else {
+          result = { content: [{ type: 'text', text: 'Unknown tool: ' + name }], isError: true }
+        }
+        if (req.id !== undefined) socket.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result }) + '\n')
+      }
+    })
+  })
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(pipe, resolve) })
+  const prev = process.env.FANGCUN_MCP_PIPE
+  process.env.FANGCUN_MCP_PIPE = pipe
+  try {
+    return await fn({ pipe, calls, setReply(next) { current = next } })
+  } finally {
+    if (prev === undefined) delete process.env.FANGCUN_MCP_PIPE
+    else process.env.FANGCUN_MCP_PIPE = prev
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 300)
+      try { server.close(() => { clearTimeout(timer); resolve() }) } catch { clearTimeout(timer); resolve() }
+    })
+  }
+}
 
 test('① 包元数据自洽', () => {
   assert.equal(pkg.name, 'dsh-fangcun')
@@ -193,20 +252,42 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.equal((await chatCommand.handler({ rawInput: '' })).kind, 'error')
   assert.equal((await chatCommand.handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
 
-  // 规划命令（2026-12-16 · D-549 第三刀）：先问清再写规划；不自动建卡、不自动批准。
-  const planFollowups = []
-  const planReply = await planCommand.handler({
-    agent: { followup: (m) => { planFollowups.push(m) } },
-    rawInput: 'demo 先把最小成品问清',
+  // 规划命令（2026-12-16 晚统一后）：任务书必须从方寸 MCP planning_taskbook 取，不在插件里另写规则。
+  await withPlanningPipe({}, async (fake) => {
+    const planFollowups = []
+    const planReply = await planCommand.handler({
+      agent: { followup: (m) => { planFollowups.push(m) } },
+      rawInput: 'demo 先把最小成品问清',
+    })
+    assert.equal(planReply.kind, 'success', JSON.stringify(planReply))
+    assert.equal(planFollowups.length, 1)
+    assert.equal(fake.calls.length, 1, '规划必须向方寸要任务书')
+    assert.deepEqual(fake.calls[0], { name: 'planning_taskbook', args: { project: 'demo' } })
+    assert.match(planFollowups[0].content[0].text, /方寸同源规划任务书（fixture）/)
+    assert.match(planFollowups[0].content[0].text, /先无条件刷新现状包/)
+    assert.match(planFollowups[0].content[0].text, /先把最小成品问清/)
+    assert.match(planFollowups[0].content[0].text, /不要替用户批准规划/)
+    assert.equal((await planCommand.handler({ rawInput: '' })).kind, 'error')
+    assert.equal((await planCommand.handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
+
+    // 方寸本轮问答没过：原样带回原因，不投消息、不建会话。
+    fake.setReply({ ok: false, stage: 'issue', error: '模型题已复核但还没出卷：先点“让 DSH 出卷”' })
+    const blocked = await planCommand.handler({
+      agent: { followup: () => { throw new Error('问答未走通时不许投消息') } },
+      rawInput: 'demo 再规划一次',
+    })
+    assert.equal(blocked.kind, 'error')
+    assert.match(blocked.text, /先点“让 DSH 出卷”/)
+    assert.equal(planFollowups.length, 1, '被方寸闸挡住后不得多投一条')
+
+    fake.setReply({ ok: false, error: 'Unknown tool: planning_taskbook' })
+    const oldFangcun = await planCommand.handler({
+      agent: { followup: () => { throw new Error('旧方寸不许被绕过') } },
+      rawInput: 'demo 继续',
+    })
+    assert.equal(oldFangcun.kind, 'error')
+    assert.match(oldFangcun.text, /方寸安装版还没有 planning_taskbook 工具/)
   })
-  assert.equal(planReply.kind, 'success')
-  assert.equal(planFollowups.length, 1)
-  assert.match(planFollowups[0].content[0].text, /fangcun_context/)
-  assert.match(planFollowups[0].content[0].text, /没问清之前不要写/)
-  assert.match(planFollowups[0].content[0].text, /先把最小成品问清/)
-  assert.match(planFollowups[0].content[0].text, /不要替用户批准规划/)
-  assert.equal((await planCommand.handler({ rawInput: '' })).kind, 'error')
-  assert.equal((await planCommand.handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
 
   // 结论回写（2026-12-16 · D-549 续作）：用户点名才触发，交给当前会话经 fangcun_write 回写。
   const saveFollowups = []
@@ -861,43 +942,54 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     assert.equal(missing.kind, 'error', '--new 没项目 id 不许瞎建')
     assert.equal(created.length, 1, '缺参数不调用 agents.create')
 
-    // 第三刀：/fangcun-plan --new → 新开规划会话，cwd=数据根（能写 task-data/规划），先问再写。
-    const planReply = await planCommand.handler({ rawInput: '--new demo 先把最小成品问清' })
-    assert.equal(planReply.kind, 'success', JSON.stringify(planReply))
-    assert.equal(created.length, 2, '规划会话只建一个')
-    const planOpts = created[1]
-    assert.match(planOpts.sessionId, /^fangcun-plan-/, '会话 id 必须能看出是规划会话')
-    assert.equal(planOpts.meta.cwd, path.resolve(tmp), '规划会话 cwd 落在数据根，才能写 task-data/规划')
-    assert.equal(planOpts.meta.agentPreset, 'standard', '规划会话用宿主默认 Agent 档')
-    assert.equal(followups.length, 4, '规划会话也把启动消息交给 agent')
-    assert.match(followups[3].content[0].text, /先问清楚/)
-    assert.match(followups[3].content[0].text, /没问清之前不要写/)
-    assert.match(followups[3].content[0].text, /task-data\/规划\/demo\.md/)
-    assert.match(followups[3].content[0].text, /先把最小成品问清/)
-    assert.deepEqual(titles, ['聊项目 · demo', '规划 · demo'])
-    assert.equal(attached.length, 2)
-    assert.equal(attached[1][0], path.resolve(tmp))
-    assert.equal(attached[1][1], planOpts.sessionId)
-    assert.ok(flushed.includes(planOpts.sessionId))
-    const planRows = fs.readFileSync(mapFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l))
-    assert.equal(planRows.length, 2)
-    assert.equal(planRows[1].kind, 'plan')
-    assert.equal(planRows[1].title, '规划 · demo')
-    assert.equal(planRows[1].cwd, path.resolve(tmp))
-    const planResume = await planCommand.handler({ rawInput: '--resume demo 继续上次规划' })
-    assert.equal(planResume.kind, 'success', JSON.stringify(planResume))
-    assert.equal(resumed.length, 2)
-    assert.equal(resumed[1].resumeSessionId, planOpts.sessionId, '规划 --resume 优先选 kind=plan 的会话')
-    assert.equal(followups.length, 5)
-    assert.match(followups[4].content[0].text, /继续上次规划/)
-    assert.match(followups[4].content[0].text, /没问清之前不要写/)
-    assert.match(planResume.text, /续开规划会话/)
-    const planNoMap = await planCommand.handler({ rawInput: '--resume nope' })
-    assert.equal(planNoMap.kind, 'error')
-    assert.match(planNoMap.text, /规划会话记录/)
-    const missingPlan = await planCommand.handler({ rawInput: '--new' })
-    assert.equal(missingPlan.kind, 'error', '规划缺项目 id 不许瞎建')
-    assert.equal(created.length, 2, '缺参数不调用 agents.create')
+    // 规划（2026-12-16 晚统一后）：任务书从方寸 MCP planning_taskbook 取，不在插件里另写规则。
+    await withPlanningPipe({}, async (fake) => {
+      const planReply = await planCommand.handler({ rawInput: '--new demo 先把最小成品问清' })
+      assert.equal(planReply.kind, 'success', JSON.stringify(planReply))
+      assert.equal(created.length, 2, '规划会话只建一个')
+      const planOpts = created[1]
+      assert.match(planOpts.sessionId, /^fangcun-plan-/, '会话 id 必须能看出是规划会话')
+      assert.equal(planOpts.meta.cwd, path.resolve(tmp), '规划会话 cwd 落在数据根，才能写 task-data/规划')
+      assert.equal(planOpts.meta.agentPreset, 'standard', '规划会话用宿主默认 Agent 档')
+      assert.equal(followups.length, 4, '规划会话也把启动消息交给 agent')
+      assert.match(followups[3].content[0].text, /方寸同源规划任务书（fixture）/)
+      assert.match(followups[3].content[0].text, /先无条件刷新现状包/)
+      assert.match(followups[3].content[0].text, /task-data\/规划\/demo\.md/)
+      assert.match(followups[3].content[0].text, /先把最小成品问清/)
+      assert.deepEqual(titles, ['聊项目 · demo', '规划 · demo'])
+      assert.equal(attached.length, 2)
+      assert.equal(attached[1][0], path.resolve(tmp))
+      assert.equal(attached[1][1], planOpts.sessionId)
+      assert.ok(flushed.includes(planOpts.sessionId))
+      const planRows = fs.readFileSync(mapFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l))
+      assert.equal(planRows.length, 2)
+      assert.equal(planRows[1].kind, 'plan')
+      assert.equal(planRows[1].title, '规划 · demo')
+      assert.equal(planRows[1].cwd, path.resolve(tmp))
+      const planResume = await planCommand.handler({ rawInput: '--resume demo 继续上次规划' })
+      assert.equal(planResume.kind, 'success', JSON.stringify(planResume))
+      assert.equal(resumed.length, 2)
+      assert.equal(resumed[1].resumeSessionId, planOpts.sessionId, '规划 --resume 优先选 kind=plan 的会话')
+      assert.equal(followups.length, 5)
+      assert.match(followups[4].content[0].text, /继续方寸项目「demo」上次的规划会话/)
+      assert.match(followups[4].content[0].text, /继续上次规划/)
+      assert.match(planResume.text, /续开规划会话/)
+      const planNoMap = await planCommand.handler({ rawInput: '--resume nope' })
+      assert.equal(planNoMap.kind, 'error')
+      assert.match(planNoMap.text, /规划会话记录/)
+      assert.equal(fake.calls.length, 3, '新开 / 续开 / 无映射续开都要先取方寸任务书')
+      assert.ok(fake.calls.every((c) => c.name === 'planning_taskbook'))
+      const missingPlan = await planCommand.handler({ rawInput: '--new' })
+      assert.equal(missingPlan.kind, 'error', '规划缺项目 id 不许瞎建')
+      assert.equal(created.length, 2, '缺参数不调用 agents.create')
+
+      // 方寸本轮问答没过：明说卡在哪一步，不建规划会话。
+      fake.setReply({ ok: false, stage: 'issue', error: '本轮还没有已提交批准的问卷：先让 DSH 出卷' })
+      const planBlocked = await planCommand.handler({ rawInput: '--new demo 再试规划' })
+      assert.equal(planBlocked.kind, 'error')
+      assert.match(planBlocked.text, /本轮还没有已提交批准的问卷/)
+      assert.equal(created.length, 2, '方寸闸没过时不许建规划会话')
+    })
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
@@ -967,6 +1059,7 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
       logger: { warn() {} },
     }
     mod.default.apply(fakeRoot, { dataDir: tmp })
+    await withPlanningPipe({}, async (fakePlanning) => {
     const route = mod.ROUTES.find((r) => r.path === '/fangcun/api/project-chat')
     assert.ok(route, '必须注册项目会话按钮后端路由')
     const call = async (req) => {
@@ -1026,7 +1119,8 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     const planId = r.json.sessionId
     assert.equal(created.length, 2)
     assert.match(planId, /^fangcun-plan-/)
-    assert.match(followups[2].content[0].text, /先问清楚/)
+    assert.match(followups[2].content[0].text, /方寸同源规划任务书（fixture）/)
+    assert.match(followups[2].content[0].text, /先无条件刷新现状包/)
 
     r = await call(getReq())
     assert.equal(r.json.projects[0].chat, true)
@@ -1036,6 +1130,14 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     assert.equal(r.status, 200, JSON.stringify(r.json))
     assert.equal(r.json.sessionId, planId, '规划续开必须选 kind=plan 的映射，不拿聊项目会话凑')
     assert.equal(resumed.length, 2)
+
+    // 方寸本轮问答没过：按钮后端把原因带回，不建规划会话。
+    fakePlanning.setReply({ ok: false, stage: 'answer', error: '还有 1 卷问卷没提交批准：先答完再点“提交并批准”' })
+    r = await call(postReq({ project: 'demo', mode: 'plan', resume: false }))
+    assert.equal(r.status, 400)
+    assert.match(r.json.error, /提交批准/)
+    assert.equal(created.length, 2, '方寸闸没过时不许建新规划会话')
+    assert.ok(fakePlanning.calls.some((c) => c.name === 'planning_taskbook' && c.args.project === 'demo'))
 
     // 输入与安全闸
     r = await call(postReq({ project: 'nope', mode: 'chat' }))
@@ -1052,6 +1154,7 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     assert.equal(r.status, 403)
     r = await call({ ...postReq({ project: 'demo' }), method: 'DELETE' })
     assert.equal(r.status, 405)
+    })
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
