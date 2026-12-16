@@ -76,9 +76,11 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
   assert.deepEqual(mod.inject, ['slots'])
 
   const registered = []
+  const injected = []
   const slots = {
     inject(name, fn) {
-      assert.equal(name, 'settings.section')
+      injected.push(name)
+      assert.ok(name === 'settings.section' || name === 'conversation.input.left', '只往两个已知 slot 注入，拿到：' + name)
       fn()
     },
     register(options, component) {
@@ -87,12 +89,18 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
     },
   }
   mod.apply({ get: (name) => (name === 'slots' ? slots : undefined) })
-  assert.equal(registered.length, 1, '必须注册一节')
-  assert.equal(registered[0].options.name, 'settings.section')
-  assert.equal(registered[0].options.id, 'dsh-fangcun')
-  assert.equal(typeof registered[0].options.label, 'function')
-  assert.equal(registered[0].options.label(), '方寸')
-  assert.equal(typeof registered[0].component, 'function')
+  assert.deepEqual(injected.slice().sort(), ['conversation.input.left', 'settings.section'].sort())
+  assert.equal(registered.length, 2, '必须注册设置一节 + composer 工具行的聊项目按钮')
+  const section = registered.find((r) => r.options.name === 'settings.section')
+  const seat = registered.find((r) => r.options.name === 'conversation.input.left')
+  assert.ok(section && seat)
+  assert.equal(section.options.id, 'dsh-fangcun')
+  assert.equal(typeof section.options.label, 'function')
+  assert.equal(section.options.label(), '方寸')
+  assert.equal(typeof section.component, 'function')
+  assert.equal(seat.options.id, 'fangcun-project-chat')
+  assert.equal(seat.options.label, '聊项目')
+  assert.equal(typeof seat.component, 'function')
 })
 
 test('④ 没 slots 服务时安静退场（老宿主不炸）', () => {
@@ -219,4 +227,65 @@ test('⑥ permissionLabel 真跑 + 渲染位置守卫（权限档不是工具档
   // 设置页两个字段必须分开（同一个 input 既叫工具档又叫权限档 = 又回到"说成一件"）
   assert.match(src, /setField\('dispatchPreset'/, '工具档输入框必须在')
   assert.match(src, /setField\('dispatchPermission'/, '权限档输入框必须在')
+})
+
+test('⑦ 聊项目按钮：真渲染出按钮（不是只有命令），且调用项目会话后端 + uiWorkspace', () => {
+  assert.match(src, /\/fangcun\/api\/project-chat/, '按钮要接项目会话后端')
+  assert.match(src, /uiWorkspace/, '开会话成功后要能切到新会话')
+  assert.match(src, /openSession/, '用宿主 uiWorkspace.openSession 打开会话')
+  assert.match(src, /role:\s*'dialog'|role:\s*"dialog"/, '项目选择面板要有 dialog 语义')
+  assert.match(src, /aria-haspopup/, '按钮要有可展开语义')
+  assert.doesNotMatch(src, /\.innerHTML\s*=|dangerouslySetInnerHTML/, '不往宿主 DOM 塞裸 HTML')
+
+  let def = null
+  const fakeWindow = {
+    __ModuleLoader__: { load(d) { def = d } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    open() {},
+  }
+  new Function('window', 'fetch', src)(fakeWindow, async () => ({ ok: true, json: async () => ({ ok: true }) }))
+  const treeReact = {
+    createElement(type, props, ...children) {
+      return { type, props: props || {}, children: children.flat() }
+    },
+    useState(v) { return [v, () => {}] },
+    useEffect() {},
+    useRef(v) { return { current: v } },
+  }
+  const mod = def.factory(() => treeReact)
+  const registered = []
+  mod.apply({
+    get: (name) => (name === 'slots' ? {
+      inject(_name, fn) { fn() },
+      register(options, component) { registered.push({ options, component }); return () => {} },
+    } : undefined),
+  })
+  const seat = registered.find((r) => r.options.name === 'conversation.input.left')
+  assert.ok(seat, 'composer 工具行必须注册聊项目按钮')
+  const tree = seat.component()
+  const texts = []
+  const walk = (node) => {
+    if (node == null) return
+    if (typeof node === 'string') { texts.push(node); return }
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (typeof node === 'object' && Array.isArray(node.children)) node.children.forEach(walk)
+  }
+  walk(tree)
+  assert.equal(tree.type, 'div')
+  assert.match(String(tree.props.className || ''), /fcp-wrap/)
+  assert.ok(texts.includes('聊项目'), '按钮首屏要直接显示“聊项目”：' + texts.join('|'))
+  // 第一版按钮是真正 button 元素，不是又让人敲命令
+  const findButton = (node) => {
+    if (!node || typeof node !== 'object') return null
+    if (node.type === 'button') return node
+    for (const c of Array.isArray(node.children) ? node.children : []) {
+      const hit = findButton(c)
+      if (hit) return hit
+    }
+    return null
+  }
+  const btn = findButton(tree)
+  assert.ok(btn, '必须渲染一个真 button')
+  assert.equal(btn.props.type, 'button')
+  assert.equal(btn.props['aria-haspopup'], 'dialog')
 })

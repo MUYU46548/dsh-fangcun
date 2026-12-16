@@ -44,10 +44,10 @@ mod.default.apply({
 assert.deepEqual(
   registered.map((r) => r.path).sort(),
   [
-    '/fangcun/api/settings', '/fangcun/api/tasks', '/fangcun/api/widget-report',
+    '/fangcun/api/project-chat', '/fangcun/api/settings', '/fangcun/api/tasks', '/fangcun/api/widget-report',
     '/fangcun/health.json', '/fangcun/widget.js',
   ],
-  '发布包里的路由必须齐（0.7.0 起是 5 条，含设置页）',
+  '发布包里的路由必须齐（0.7.0 起含设置页；2026-12-16 晚补项目会话按钮后端 1 条）',
 )
 
 // 0.4.0：模型工具必须真的注册（发布包漏掉 lib/tool.js 就是"装了但模型还是调不到"）
@@ -104,6 +104,8 @@ assert.ok(pkg.files.includes('client.js'), 'package.json files 必须包含 clie
 const clientSrc = fs.readFileSync(path.join(pkgDir, 'client.js'), 'utf-8')
 assert.ok(clientSrc.includes('__ModuleLoader__.load'), 'client.js 必须是 DSH 模块壳（不是空文件/旧版）')
 assert.ok(clientSrc.includes('settings.section'), 'client.js 要注册设置页一节（方寸设置入口）')
+assert.ok(clientSrc.includes('conversation.input.left'), 'client.js 要注册 composer 工具行的“聊项目”按钮')
+assert.ok(clientSrc.includes('/fangcun/api/project-chat'), 'client.js 的按钮要接项目会话后端（不要求用户敲命令）')
 
 // 用量接线：宿主给的是 Session 对象，落地必须是真 id（不是 [object Object]）
 const emit = listeners.get('session/event')

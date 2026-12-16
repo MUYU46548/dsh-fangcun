@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
     const HEALTH = '/fangcun/health.json'
     const SETTINGS = '/fangcun/api/settings'
     const TASKS = '/fangcun/api/tasks'
+    const PROJECT_CHAT = '/fangcun/api/project-chat'
     const REFRESH_MS = 10_000
     const LS = {
       hidden: 'fc-todo-widget:hidden',
@@ -36,6 +37,7 @@ window.__ModuleLoader__.load({
       { id: 'bl', label: '左下' },
       { id: 'tl', label: '左上' },
     ]
+    let currentCtx = null
 
     const styles = {
       panel: {
@@ -670,7 +672,167 @@ window.__ModuleLoader__.load({
       } catch { /* 自证坏了不能连累设置页 */ }
     }
 
+    const PROJECT_SEAT_CSS = [
+      '.fcp-wrap{position:relative;display:inline-flex;align-items:center}',
+      '.fcp-btn{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 12px;border:none;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:13px;line-height:20px;font-weight:500;white-space:nowrap;cursor:pointer;outline:none}',
+      '.fcp-btn:hover:not(:disabled),.fcp-btn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcp-btn:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}',
+      '.fcp-caret{font-size:12px;line-height:1;opacity:.7}',
+      '.fcp-panel{position:absolute;left:0;bottom:calc(100% + 8px);z-index:1000;box-sizing:border-box;width:360px;max-width:min(360px,calc(100vw - 24px));max-height:min(420px,70vh);overflow-y:auto;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);box-shadow:0 8px 24px rgba(0,0,0,.18);font-size:13px;line-height:1.5}',
+      '.fcp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 0 4px}',
+      '.fcp-title{font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}',
+      '.fcp-close{width:28px;height:28px;border:none;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font-family:inherit;font-size:18px;line-height:1;cursor:pointer}',
+      '.fcp-close:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcp-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}',
+      '.fcp-hint{padding:0 0 8px;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
+      '.fcp-note{padding:4px 0;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
+      '.fcp-error{padding:4px 0;font-size:13px;line-height:1.5;color:var(--dsw-alias-state-error-primary);white-space:pre-wrap}',
+      '.fcp-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--dsw-alias-border-l1)}',
+      '.fcp-meta{min-width:0;flex:1}',
+      '.fcp-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.fcp-repo{font-size:12px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.fcp-actions{display:flex;align-items:center;gap:8px;flex:none}',
+      '.fcp-action{min-width:64px;min-height:28px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:13px;line-height:1.2;cursor:pointer;white-space:nowrap}',
+      '.fcp-action:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcp-action:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}',
+      '.fcp-action:disabled{opacity:.55;cursor:default}',
+      '.fcp-action-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}',
+    ].join('\n')
+
+    /**
+     * Composer 工具行里的「聊项目」按钮（2026-12-16 晚 · 用户：「做个按钮很难吗？」）。
+     * 不再要求用户记 /fangcun-chat：点按钮 → 列登记项目 → 点「聊项目 / 规划」直接开或续会话，
+     * 成功后用宿主 uiWorkspace.openSession 切过去；仍由 DSH 的模型/循环聊天与规划。
+     */
+    function ProjectChatSeat() {
+      const [open, setOpen] = useState(false)
+      const [loading, setLoading] = useState(false)
+      const [projects, setProjects] = useState([])
+      const [error, setError] = useState('')
+      const [busyKey, setBusyKey] = useState('')
+      const [notice, setNotice] = useState('')
+      const wrapRef = useRef(null)
+
+      const load = async () => {
+        setLoading(true)
+        setError('')
+        try {
+          const r = await getJson(PROJECT_CHAT)
+          if (!r || r.ok !== true) throw new Error((r && r.error) || '读不到项目列表')
+          setProjects(Array.isArray(r.projects) ? r.projects : [])
+        } catch (e) {
+          setError('读不到项目列表：' + String((e && e.message) ? e.message : e))
+          setProjects([])
+        } finally {
+          setLoading(false)
+        }
+      }
+
+      const toggle = () => {
+        const next = !open
+        setOpen(next)
+        setNotice('')
+        setError('')
+        if (next) void load()
+      }
+
+      useEffect(() => {
+        if (!open) return undefined
+        const onDoc = (e) => {
+          const el = wrapRef.current
+          if (el && e && e.target && el.contains(e.target)) return
+          setOpen(false)
+        }
+        const onKey = (e) => { if (e && e.key === 'Escape') setOpen(false) }
+        document.addEventListener('pointerdown', onDoc)
+        document.addEventListener('keydown', onKey)
+        return () => {
+          document.removeEventListener('pointerdown', onDoc)
+          document.removeEventListener('keydown', onKey)
+        }
+      }, [open])
+
+      const start = async (project, mode, resume) => {
+        if (busyKey) return
+        const key = project + ':' + mode
+        setBusyKey(key)
+        setError('')
+        setNotice('')
+        try {
+          const response = await fetch(PROJECT_CHAT, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ project, mode, resume: !!resume }),
+          })
+          const body = await response.json().catch(() => null)
+          if (!response.ok || !body || body.ok !== true) {
+            throw new Error((body && body.error) || ('HTTP ' + response.status))
+          }
+          let switched = false
+          try {
+            const ws = currentCtx && typeof currentCtx.get === 'function' ? currentCtx.get('uiWorkspace') : undefined
+            if (ws && typeof ws.openSession === 'function' && body.sessionId) {
+              ws.openSession(String(body.sessionId))
+              switched = true
+            }
+          } catch { switched = false }
+          if (switched) setOpen(false)
+          else setNotice('会话已准备好：' + String(body.title || body.sessionId || '') + '（去左侧会话列表打开它）')
+        } catch (e) {
+          setError('打开会话失败：' + String((e && e.message) ? e.message : e))
+        } finally {
+          setBusyKey('')
+        }
+      }
+
+      return h('div', { className: 'fcp-wrap', ref: wrapRef },
+        h('style', null, PROJECT_SEAT_CSS),
+        h('button', {
+          type: 'button',
+          className: 'fcp-btn',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': open ? 'true' : 'false',
+          title: '方寸项目：聊项目 / 开始规划',
+          onClick: toggle,
+        }, '聊项目', h('span', { className: 'fcp-caret', 'aria-hidden': 'true' }, '▾')),
+        open ? h('div', { className: 'fcp-panel', role: 'dialog', 'aria-label': '方寸项目' },
+          h('div', { className: 'fcp-head' },
+            h('span', { className: 'fcp-title' }, '方寸项目 · 选一个'),
+            h('button', { type: 'button', className: 'fcp-close', 'aria-label': '关闭', onClick: () => setOpen(false) }, '×'),
+          ),
+          h('div', { className: 'fcp-hint' }, '聊项目：先读项目上下文，只聊不自动写卡；规划：先问清，再写分阶段规划。'),
+          notice ? h('div', { className: 'fcp-note' }, notice) : null,
+          error ? h('div', { className: 'fcp-error', role: 'alert' }, error) : null,
+          loading ? h('div', { className: 'fcp-note' }, '正在读登记项目…') : null,
+          !loading && !error && projects.length === 0 ? h('div', { className: 'fcp-note' }, '还没有登记项目：先在方寸登记一个项目，再回来点这里。') : null,
+          !loading ? projects.map((p) => h('div', { className: 'fcp-row', key: String(p.id || '') },
+            h('div', { className: 'fcp-meta' },
+              h('div', { className: 'fcp-name', title: String(p.id || '') }, String(p.name || p.id || '')),
+              h('div', { className: 'fcp-repo', title: String(p.repo || '') }, String(p.repo || '未登记仓库')),
+            ),
+            h('div', { className: 'fcp-actions' },
+              h('button', {
+                type: 'button',
+                className: 'fcp-action',
+                disabled: !!busyKey,
+                title: p.chat ? '续开这个项目的聊项目会话' : '新开一个聊项目会话',
+                onClick: () => { void start(String(p.id || ''), 'chat', !!p.chat) },
+              }, busyKey === String(p.id || '') + ':chat' ? '打开中…' : (p.chat ? '续聊' : '聊项目')),
+              h('button', {
+                type: 'button',
+                className: 'fcp-action fcp-action-primary',
+                disabled: !!busyKey,
+                title: p.plan ? '续开这个项目的规划会话' : '新开一个规划会话',
+                onClick: () => { void start(String(p.id || ''), 'plan', !!p.plan) },
+              }, busyKey === String(p.id || '') + ':plan' ? '打开中…' : (p.plan ? '续规划' : '规划')),
+            ),
+          )) : null,
+        ) : null,
+      )
+    }
+
     function apply(ctx) {
+      currentCtx = ctx
       report('client-apply')
       const slots = ctx.get('slots')
       if (slots === undefined) return
@@ -682,6 +844,16 @@ window.__ModuleLoader__.load({
           label: () => '方寸',
         }, Section)
         report('client-section')
+        return off
+      })
+      slots.inject('conversation.input.left', () => {
+        const off = slots.register({
+          name: 'conversation.input.left',
+          id: 'fangcun-project-chat',
+          order: 30,
+          label: '聊项目',
+        }, ProjectChatSeat)
+        report('client-project-seat')
         return off
       })
     }

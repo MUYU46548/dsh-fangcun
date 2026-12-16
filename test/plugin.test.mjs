@@ -902,3 +902,157 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+// ── ⑲ 项目聊/规划按钮后端（2026-12-16 晚 · 用户：「做个按钮很难吗？」）──
+test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同源闸', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-project-chat-'))
+  const repo = path.join(tmp, 'repo')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.writeFileSync(path.join(tmp, 'registry.yaml'), '- id: demo\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n', 'utf8')
+  const created = []
+  const resumed = []
+  const followups = []
+  const liveAgents = new Map()
+  const commands = []
+  try {
+    const fakeRoot = {
+      effect(fn) { fn() },
+      on() { return () => {} },
+      inject(list, cb) {
+        if (list.includes('commands')) {
+          cb({
+            commands: { register: (def) => { commands.push(def); return () => {} } },
+            effect: (fn) => { fn() },
+          })
+          return
+        }
+        if (list.includes('webServer')) {
+          cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+          return
+        }
+        cb({ effect: (fn) => { fn() } })
+      },
+      get(name) {
+        if (name === 'agents') {
+          return {
+            create: async (opts) => {
+              created.push(opts)
+              const agent = {
+                session: { id: opts.sessionId, meta: opts.meta },
+                followup: (m) => { followups.push(m) },
+              }
+              return { agent }
+            },
+            get: (id) => liveAgents.get(id),
+            resume: async (opts) => {
+              resumed.push(opts)
+              const agent = {
+                session: { id: opts.resumeSessionId },
+                followup: (m) => { followups.push(m) },
+              }
+              liveAgents.set(opts.resumeSessionId, agent)
+              return { agent }
+            },
+          }
+        }
+        if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+        if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+        if (name === 'sessionTitle') return { rename: () => {} }
+        if (name === 'workspaceRegistry') return { resolveByPath: async () => ({ attachSession: async () => {} }) }
+        if (name === 'sessions') return { flush: async () => {} }
+        if (name === 'tools') return { register: () => () => {} }
+        if (name === 'systemPrompt') return { section: () => () => {}, context: () => () => {} }
+        return undefined
+      },
+      logger: { warn() {} },
+    }
+    mod.default.apply(fakeRoot, { dataDir: tmp })
+    const route = mod.ROUTES.find((r) => r.path === '/fangcun/api/project-chat')
+    assert.ok(route, '必须注册项目会话按钮后端路由')
+    const call = async (req) => {
+      let body = ''
+      const res = { statusCode: 0, setHeader() {}, end(s) { body = String(s) } }
+      await route.handler(req, res)
+      return { status: res.statusCode, json: body ? JSON.parse(body) : null }
+    }
+    const getReq = (extra = {}) => ({
+      method: 'GET', socket: { remoteAddress: '127.0.0.1' }, headers: {}, ...extra,
+    })
+    const postReq = (body, headers = {}) => ({
+      method: 'POST',
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { host: '127.0.0.1:51868', 'content-type': 'application/json', ...headers },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+    })
+
+    let r = await call(getReq())
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.ok, true)
+    assert.equal(r.json.projects.length, 1)
+    assert.equal(r.json.projects[0].id, 'demo')
+    assert.equal(r.json.projects[0].chat, false)
+    assert.equal(r.json.projects[0].plan, false)
+
+    // 新开聊项目：走与命令同一条 openProjectSession，写映射并返回 sessionId（界面再 openSession）
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: false }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.ok, true)
+    assert.equal(r.json.mode, 'chat')
+    assert.equal(r.json.resumed, false)
+    assert.match(r.json.title, /聊项目 · demo/)
+    const chatId = r.json.sessionId
+    assert.equal(created.length, 1)
+    assert.match(chatId, /^fangcun-chat-/)
+    assert.equal(followups.length, 1)
+    assert.match(followups[0].content[0].text, /fangcun_context/)
+
+    r = await call(getReq())
+    assert.equal(r.json.projects[0].chat, true)
+    assert.equal(r.json.projects[0].plan, false)
+
+    // 续开聊项目：从同一映射找 sessionId，host resume 后把聊天消息投进去
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: true }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.sessionId, chatId)
+    assert.equal(r.json.resumed, true)
+    assert.equal(resumed.length, 1)
+    assert.equal(resumed[0].resumeSessionId, chatId)
+    assert.equal(followups.length, 2)
+
+    // 新开规划：cwd=dataDir，映射 kind=plan
+    r = await call(postReq({ project: 'demo', mode: 'plan', resume: false }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.match(r.json.title, /规划 · demo/)
+    const planId = r.json.sessionId
+    assert.equal(created.length, 2)
+    assert.match(planId, /^fangcun-plan-/)
+    assert.match(followups[2].content[0].text, /先问清楚/)
+
+    r = await call(getReq())
+    assert.equal(r.json.projects[0].chat, true)
+    assert.equal(r.json.projects[0].plan, true)
+
+    r = await call(postReq({ project: 'demo', mode: 'plan', resume: true }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.sessionId, planId, '规划续开必须选 kind=plan 的映射，不拿聊项目会话凑')
+    assert.equal(resumed.length, 2)
+
+    // 输入与安全闸
+    r = await call(postReq({ project: 'nope', mode: 'chat' }))
+    assert.equal(r.status, 400)
+    assert.match(r.json.error, /没登记过项目/)
+    r = await call(postReq({ project: 'demo', mode: 'other' }))
+    assert.equal(r.status, 400)
+    assert.match(r.json.error, /mode 只能是/)
+    r = await call(postReq({ project: 'demo' }, { 'content-type': 'text/plain' }))
+    assert.equal(r.status, 415)
+    r = await call(postReq({ project: 'demo' }, { origin: 'http://evil.example' }))
+    assert.equal(r.status, 403)
+    r = await call(getReq({ socket: { remoteAddress: '10.0.0.8' } }))
+    assert.equal(r.status, 403)
+    r = await call({ ...postReq({ project: 'demo' }), method: 'DELETE' })
+    assert.equal(r.status, 405)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
