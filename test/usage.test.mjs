@@ -85,6 +85,7 @@ test('① 方寸没开：记录留在 outbox，不抛、不丢', () => {
     assert.equal(rec.payload.prompt_tokens, 1000, 'prompt 必须含 cache_read')
     assert.equal(rec.payload.completion_tokens, 50)
     assert.equal(rec.payload.model, 'deepseek/deepseek-v4.1-flash')
+    assert.equal(rec.payload.mode, 'delta', '必须声明增量语义，方寸才能不再标 ambiguous')
     assert.match(rec.payload.note, /cache_read=900/)
     assert.equal(rec.payload.cost, undefined, '不许报金额（DSH 没有供应商报价）')
   } finally {
@@ -112,6 +113,7 @@ test('② 方寸开了：握手 + tools/call(usage_report)，发完清空并记�
     assert.equal(args.client, 'dsh')
     assert.equal(args.prompt_tokens, 2000)
     assert.equal(args.completion_tokens, 120)
+    assert.equal(args.mode, 'delta', '发出去的 usage_report 也要带 mode')
     assert.equal(ledger.pendingCount(), 0)
 
     const sent = fs.readFileSync(usagePaths(home).sent, 'utf-8').trim().split('\n').map((l) => JSON.parse(l))
@@ -385,6 +387,7 @@ test('⑩ 压缩用量要记账，口径与轮次一致（prompt = input + cache
     assert.equal(rec.payload.prompt_tokens, 23000, 'prompt 必须含 cache_read（与轮次同一口径）')
     assert.equal(rec.payload.completion_tokens, 400)
     assert.equal(rec.payload.model, 'deepseek/deepseek-v4.1-flash')
+    assert.equal(rec.payload.mode, 'delta', '压缩同样按本次增量报')
     assert.match(rec.payload.note, /compaction=1/)
     assert.match(rec.payload.note, /cache_read=20000/)
   } finally {
