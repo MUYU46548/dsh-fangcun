@@ -143,7 +143,7 @@ test('⑩ 看板链接只指向活着的方寸看板：端口文件的 PID 不�
   }
 })
 
-test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', () => {
+test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', async () => {
   assert.equal(mod.default.name, pkg.name)
   assert.equal(mod.default.inject, undefined, '对象级 inject 会推迟 apply，index-inject 行进不了表')
 
@@ -174,7 +174,7 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', () =
   assert.equal(commandDefs.length, 1)
   assert.equal(commandDefs[0].name, 'fangcun-chat')
   const followups = []
-  const reply = commandDefs[0].handler({
+  const reply = await commandDefs[0].handler({
     agent: { followup: (m) => { followups.push(m) } },
     rawInput: ' demo 这个项目卡在哪',
   })
@@ -185,8 +185,8 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', () =
   assert.match(followups[0].content[0].text, /fangcun_context/)
   assert.match(followups[0].content[0].text, /demo/)
   assert.match(followups[0].content[0].text, /这个项目卡在哪/)
-  assert.equal(commandDefs[0].handler({ rawInput: '' }).kind, 'error')
-  assert.equal(commandDefs[0].handler({ agent: {}, rawInput: 'demo' }).kind, 'error')
+  assert.equal((await commandDefs[0].handler({ rawInput: '' })).kind, 'error')
+  assert.equal((await commandDefs[0].handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
 })
 
 /**
@@ -673,6 +673,120 @@ test('⑫ 在途计数按派单文件行，不按 DSH 会话树（子代理结�
   assert.ok(!/session\/created|agent\/created|subagent|agents\.list\(/.test(src),
     '插件不许监听 DSH 会话树来数在途（那才会误伤子代理）')
   const createCalls = src.match(/await agents\.create\(\{/g) || []
-  assert.equal(createCalls.length, 1,
-    '只允许 openSession 一处建会话；多一处就是绕过派单闸/计数的第二条路')
+  assert.equal(createCalls.length, 2,
+    '建会话只允许两处：派单 openSession + 项目聊天会话（2026-12-16 D-549）；多出来的才算绕过派单闸/计数')
+  assert.match(src, /const openProjectChatSession = async /,
+    '第二处必须是明写的项目聊天会话，不能藏在别的函数里')
+})
+
+// ── ⑱ 项目聊天会话（--new，2026-12-16 D-549）────────────────────────────
+//
+// 用户拍板「直接在 DSH 内聊项目」。这个测试盯四件事：
+//   ① 为什么是 second create site：项目会话由宿主 agents.create 建，不自己造循环；
+//   ② 会话头带项目仓库 cwd + 宿主默认 Agent 档 + 宿主默认模型（不套派单权限）；
+//   ③ 首条用户消息真的是“先调 fangcun_context / 只聊不自动写卡”；
+//   ④ 会话 id ↔ 项目记进数据根 .dsh-chat/sessions.jsonl，供以后续开。
+test('项目聊天会话（--new）：建宿主会话、带项目上下文、写会话映射（D-549）', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-chat-'))
+  const repo = path.join(tmp, 'repo')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.writeFileSync(
+    path.join(tmp, 'registry.yaml'),
+    '- id: demo\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n',
+    'utf8',
+  )
+  try {
+    const commands = []
+    const created = []
+    const followups = []
+    const titles = []
+    const attached = []
+    const flushed = []
+    const fakeRoot = {
+      effect(fn) { fn() },
+      on() { return () => {} },
+      inject(list, cb) {
+        if (list.includes('commands')) {
+          cb({
+            commands: { register: (def) => { commands.push(def); return () => {} } },
+            effect: (fn) => { fn() },
+          })
+          return
+        }
+        if (list.includes('webServer')) {
+          cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+          return
+        }
+        cb({ effect: (fn) => { fn() } })
+      },
+      get(name) {
+        if (name === 'agents') {
+          return {
+            create: async (opts) => {
+              created.push(opts)
+              return {
+                agent: {
+                  session: { id: opts.sessionId, meta: opts.meta },
+                  followup: (m) => { followups.push(m) },
+                },
+              }
+            },
+          }
+        }
+        if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+        if (name === 'agentDefaultModel') {
+          return { currentSelection: () => ({ provider: 'p', model: 'm', reasoningEffort: 'max' }) }
+        }
+        if (name === 'sessionTitle') return { rename: (s, t) => { titles.push(t) } }
+        if (name === 'workspaceRegistry') {
+          return {
+            resolveByPath: async (p) => ({ attachSession: async (id) => { attached.push([p, id]) } }),
+          }
+        }
+        if (name === 'sessions') return { flush: async (s) => { flushed.push(s.id) } }
+        if (name === 'tools') return { register: () => () => {} }
+        if (name === 'systemPrompt') {
+          return { section: () => () => {}, context: () => () => {} }
+        }
+        return undefined
+      },
+    }
+    mod.default.apply(fakeRoot, { dataDir: tmp })
+    assert.equal(commands.length, 1, '必须注册 fangcun-chat 命令')
+
+    const reply = await commands[0].handler({ rawInput: '--new demo 现在卡在哪' })
+    assert.equal(reply.kind, 'success', JSON.stringify(reply))
+    assert.equal(created.length, 1, '只建一个项目会话')
+    const opts = created[0]
+    assert.match(opts.sessionId, /^fangcun-chat-/, '会话 id 必须能看出是项目聊天')
+    assert.equal(opts.meta.cwd, path.resolve(repo), '会话落在项目仓库')
+    assert.equal(opts.meta.agentPreset, 'standard', '用宿主默认 Agent 档，不用派单专属档')
+    assert.equal(opts.agentOptions.provider, 'p')
+    assert.equal(opts.agentOptions.model, 'm')
+    assert.equal(followups.length, 1)
+    assert.match(followups[0].content[0].text, /fangcun_context/)
+    assert.match(followups[0].content[0].text, /fangcun_memory_briefing/)
+    assert.match(followups[0].content[0].text, /现在卡在哪/)
+    assert.equal(followups[0].source.kind, 'user')
+    assert.deepEqual(titles, ['聊项目 · demo'])
+    assert.equal(attached.length, 1)
+    assert.equal(attached[0][0], path.resolve(repo))
+    assert.equal(attached[0][1], opts.sessionId)
+    assert.deepEqual(flushed, [opts.sessionId])
+
+    const mapFile = path.join(tmp, '.dsh-chat', 'sessions.jsonl')
+    assert.ok(fs.existsSync(mapFile), '会话 id ↔ 项目映射要写进数据根')
+    const rows = fs.readFileSync(mapFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].project, 'demo')
+    assert.equal(rows[0].sessionId, opts.sessionId)
+    assert.equal(rows[0].cwd, path.resolve(repo))
+    assert.equal(rows[0].title, '聊项目 · demo')
+
+    const missing = await commands[0].handler({ rawInput: '--new' })
+    assert.equal(missing.kind, 'error', '--new 没项目 id 不许瞎建')
+    assert.equal(created.length, 1, '缺参数不调用 agents.create')
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
 })
