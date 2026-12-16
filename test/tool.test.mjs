@@ -13,7 +13,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {
   buildTools, makePipeCallTool, shapeTasks, shapeCard, shapeLogs, shapeLog, shapeSearch,
-  writeCallOf, TOOL_ROUTES, WRITE_ACTIONS, SIGNOFF_STATUSES, NEVER_ROUTED,
+  writeCallOf, TOOL_ROUTES, WRITE_ACTIONS, SIGNOFF_STATUSES, NEVER_ROUTED, OFFLINE_HINT,
 } from '../lib/tool.js'
 
 /** 假管道：按工具名回预设结果，并记录调用 */
@@ -1364,4 +1364,15 @@ test('②d 问口没连上方寸：回“没连上”，不假装已经出好了
   })
   assert.equal(p.ok, false)
   assert.match(p.text, /没有落盘/)
+})
+
+// 2026-12-14 卡 f30608c1：管道连不上 ≠ 方寸没在运行。
+// 用户看着窗口开着却被告知“没有在运行”，下一步去重开方寸正好是最没用的动作。
+test('OFFLINE_HINT：同时说“没打开”和“接线服务重绑中”，不武断说方寸没运行', () => {
+  assert.doesNotMatch(OFFLINE_HINT, /^方寸桌面版没有在运行/)
+  assert.match(OFFLINE_HINT, /没打开/)
+  assert.match(OFFLINE_HINT, /接线服务正在重新绑定/)
+  assert.match(OFFLINE_HINT, /最多 15 秒/)
+  assert.match(OFFLINE_HINT, /不用重启 DSH/)
+  assert.match(OFFLINE_HINT, /下载页/)
 })
