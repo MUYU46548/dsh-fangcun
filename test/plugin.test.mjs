@@ -170,11 +170,14 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.deepEqual(deps, [['webServer'], ['commands']])
   assert.equal(registered.length, mod.ROUTES.length)
   assert.equal(registered[0].path, '/fangcun/health.json')
-  // 2026-12-16（D-549）：DSH 内聊项目命令 —— 只把一条用户消息交给当前会话的 agent。
-  assert.equal(commandDefs.length, 1)
+  // 2026-12-16（D-549）：DSH 内聊项目 / 开始项目规划命令 —— 只把一条用户消息交给当前会话的 agent。
+  assert.equal(commandDefs.length, 2)
   assert.equal(commandDefs[0].name, 'fangcun-chat')
+  assert.equal(commandDefs[1].name, 'fangcun-plan')
+  const chatCommand = commandDefs.find((d) => d.name === 'fangcun-chat')
+  const planCommand = commandDefs.find((d) => d.name === 'fangcun-plan')
   const followups = []
-  const reply = await commandDefs[0].handler({
+  const reply = await chatCommand.handler({
     agent: { followup: (m) => { followups.push(m) } },
     rawInput: ' demo 这个项目卡在哪',
   })
@@ -185,8 +188,23 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.match(followups[0].content[0].text, /fangcun_context/)
   assert.match(followups[0].content[0].text, /demo/)
   assert.match(followups[0].content[0].text, /这个项目卡在哪/)
-  assert.equal((await commandDefs[0].handler({ rawInput: '' })).kind, 'error')
-  assert.equal((await commandDefs[0].handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
+  assert.equal((await chatCommand.handler({ rawInput: '' })).kind, 'error')
+  assert.equal((await chatCommand.handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
+
+  // 规划命令（2026-12-16 · D-549 第三刀）：先问清再写规划；不自动建卡、不自动批准。
+  const planFollowups = []
+  const planReply = await planCommand.handler({
+    agent: { followup: (m) => { planFollowups.push(m) } },
+    rawInput: 'demo 先把最小成品问清',
+  })
+  assert.equal(planReply.kind, 'success')
+  assert.equal(planFollowups.length, 1)
+  assert.match(planFollowups[0].content[0].text, /fangcun_context/)
+  assert.match(planFollowups[0].content[0].text, /没问清之前不要写/)
+  assert.match(planFollowups[0].content[0].text, /先把最小成品问清/)
+  assert.match(planFollowups[0].content[0].text, /不要替用户批准规划/)
+  assert.equal((await planCommand.handler({ rawInput: '' })).kind, 'error')
+  assert.equal((await planCommand.handler({ agent: {}, rawInput: 'demo' })).kind, 'error')
 })
 
 /**
@@ -752,9 +770,12 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
       },
     }
     mod.default.apply(fakeRoot, { dataDir: tmp })
-    assert.equal(commands.length, 1, '必须注册 fangcun-chat 命令')
+    assert.equal(commands.length, 2, '必须注册 fangcun-chat 与 fangcun-plan 命令')
+    const chatCommand = commands.find((d) => d.name === 'fangcun-chat')
+    const planCommand = commands.find((d) => d.name === 'fangcun-plan')
+    assert.ok(chatCommand && planCommand, '两个命令都要注册')
 
-    const reply = await commands[0].handler({ rawInput: '--new demo 现在卡在哪' })
+    const reply = await chatCommand.handler({ rawInput: '--new demo 现在卡在哪' })
     assert.equal(reply.kind, 'success', JSON.stringify(reply))
     assert.equal(created.length, 1, '只建一个项目会话')
     const opts = created[0]
@@ -783,9 +804,36 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     assert.equal(rows[0].cwd, path.resolve(repo))
     assert.equal(rows[0].title, '聊项目 · demo')
 
-    const missing = await commands[0].handler({ rawInput: '--new' })
+    const missing = await chatCommand.handler({ rawInput: '--new' })
     assert.equal(missing.kind, 'error', '--new 没项目 id 不许瞎建')
     assert.equal(created.length, 1, '缺参数不调用 agents.create')
+
+    // 第三刀：/fangcun-plan --new → 新开规划会话，cwd=数据根（能写 task-data/规划），先问再写。
+    const planReply = await planCommand.handler({ rawInput: '--new demo 先把最小成品问清' })
+    assert.equal(planReply.kind, 'success', JSON.stringify(planReply))
+    assert.equal(created.length, 2, '规划会话只建一个')
+    const planOpts = created[1]
+    assert.match(planOpts.sessionId, /^fangcun-plan-/, '会话 id 必须能看出是规划会话')
+    assert.equal(planOpts.meta.cwd, path.resolve(tmp), '规划会话 cwd 落在数据根，才能写 task-data/规划')
+    assert.equal(planOpts.meta.agentPreset, 'standard', '规划会话用宿主默认 Agent 档')
+    assert.equal(followups.length, 2, '规划会话也把启动消息交给 agent')
+    assert.match(followups[1].content[0].text, /先问清楚/)
+    assert.match(followups[1].content[0].text, /没问清之前不要写/)
+    assert.match(followups[1].content[0].text, /task-data\/规划\/demo\.md/)
+    assert.match(followups[1].content[0].text, /先把最小成品问清/)
+    assert.deepEqual(titles, ['聊项目 · demo', '规划 · demo'])
+    assert.equal(attached.length, 2)
+    assert.equal(attached[1][0], path.resolve(tmp))
+    assert.equal(attached[1][1], planOpts.sessionId)
+    assert.ok(flushed.includes(planOpts.sessionId))
+    const planRows = fs.readFileSync(mapFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l))
+    assert.equal(planRows.length, 2)
+    assert.equal(planRows[1].kind, 'plan')
+    assert.equal(planRows[1].title, '规划 · demo')
+    assert.equal(planRows[1].cwd, path.resolve(tmp))
+    const missingPlan = await planCommand.handler({ rawInput: '--new' })
+    assert.equal(missingPlan.kind, 'error', '规划缺项目 id 不许瞎建')
+    assert.equal(created.length, 2, '缺参数不调用 agents.create')
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
