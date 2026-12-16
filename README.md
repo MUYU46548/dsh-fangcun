@@ -1,8 +1,8 @@
 <div align="center">
 
 <h1>dsh-fangcun</h1>
-<p><strong>让 DSH 里的 AI 真的围着方寸干活</strong></p>
-<p>每轮把 token 用量记回方寸账本 · 在 DSH 里一眼看到还有多少卡没做完</p>
+<p><strong>让DSH里的AI真的围着方寸干活</strong></p>
+<p>通过专用插件深度干预DSH，获取更强的控制性，严格执行项目施工纪律</p>
 
 <p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a085" alt="MIT 许可证"></a>
@@ -14,9 +14,9 @@
 
 **跑完一整晚，想知道这些会话到底烧了多少 token，还得自己开方寸一个月一个项目去核对。**
 
-dsh-fangcun 是 [方寸（tegula）](https://github.com/MUYU46548/fangcun) 任务看板的 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件。它做两件事：把 DSH 每一轮的 token 用量自动记回方寸账本，以及把方寸里没做完的卡显示在 DSH 界面右上角（位置可改）。不需要复制粘贴，不需要手记。
+dsh-fangcun 是 [方寸（tegula）](https://github.com/MUYU46548/fangcun) 任务看板的 [DSH](https://github.com/deepseek-ai/deepseek-harness) 插件。它把方寸的开工上下文、需求、记忆和任务卡带进 DSH：agent 用 `fangcun_*` 工具查卡 / 建卡 / 回写、出问卷、提决策；它还把 DSH 每一轮的 token 用量自动记回方寸账本，并把方寸里没做完的卡显示在 DSH 界面右上角（位置可改）。不需要复制粘贴，不需要手记。
 
-本项目是方寸的**附属项目**，需要先装好方寸才能用；它是 DSH 插件，不能单独运行。本项目使用 AI 辅助开发。
+本项目是方寸的**附属项目**，需要先装好方寸才能用；它是DSH插件，不能单独运行。**本项目使用AI辅助开发**。
 
 ## 装进 DSH
 
@@ -248,3 +248,9 @@ DSH 还在 developer preview，**升级很频繁**。这里有一个容易踩的
 本插件的本地数据都在 `%USERPROFILE%\.dsh\dsh-fangcun\`：`sent.jsonl` 是已上报的记录，`outbox.jsonl` 是还没发出去的积压，`tools.jsonl` 是方寸工具调用的自证日志（只记时间/会话/轮次/工具名，不记参数）。删掉它们不会影响方寸里的任何数据。
 
 随着 DSH Windows 桌面版的版本变化，本插件可能不再适用。作者会尽快跟进新版 DSH，但不为可用性提供担保。
+
+## 声明
+
+本项目非DeepSeek官方产品，与DeepSeek无隶属、认可或赞助关系。DeepSeek、DeepSeek Harness等名称归各自权利人所有，此处仅用于说明兼容性。
+
+运行本插件可能改变DSH的某些行为，以获取增强和辅助效果，**请务必确保使用您信任的数据源**。DSH插件生态庞大，本插件未与其他插件进行大量兼容测试，不保证不与其他插件产生冲突。
