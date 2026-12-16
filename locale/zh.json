@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "方寸任务看板",
-    "description": "在 DSH 里看方寸待办，并把本会话的 token 用量报回方寸账本。"
+    "description": "方寸（tegula）接入 DSH：读项目上下文、需求与记忆，查卡建卡回写、出问卷、接派单，并回传本会话 token 用量。"
   }
 }

@@ -225,6 +225,33 @@ test('⑥b 取不出 id 时不猜、不污染账本，只报一次错', () => {
 })
 
 /**
+ * ⑥c 派单会话的短 id：`fangcun-dispatch-<8位>-<8位>` 的前 8 位都是 `fangcun-`，
+ * 直接 slice 会把所有派单会话折成同一个短名，账本里分不清是哪一次。
+ */
+test('⑥c 派单会话：note 里的短 id 要能区分每一次派单，不能都是 fangcun-', () => {
+  const home = tmpHome()
+  try {
+    const ledger = new UsageLedger({ home, pipePath: '' })
+    const sessionA = { id: 'fangcun-dispatch-aaaa1111-bbbb2222', header: { id: 'fangcun-dispatch-aaaa1111-bbbb2222' } }
+    const sessionB = { id: 'fangcun-dispatch-cccc3333-dddd4444', header: { id: 'fangcun-dispatch-cccc3333-dddd4444' } }
+
+    feedTurn(ledger, sessionA, 1, [{ input: 100, cache: 0, output: 10 }])
+    feedTurn(ledger, sessionB, 1, [{ input: 200, cache: 0, output: 20 }])
+
+    const rows = fs.readFileSync(usagePaths(home).outbox, 'utf-8').trim().split('\n').map((l) => JSON.parse(l))
+    const notes = rows.map((r) => r.payload.note).sort()
+    assert.match(notes[0], /session=aaaa1111/, '第一次派单要能按短 id 认出来')
+    assert.match(notes[1], /session=cccc3333/, '第二次派单要能按短 id 认出来')
+    for (const n of notes) {
+      assert.doesNotMatch(n, /session=fangcun-/, '不能折成所有派单共用的 fangcun-')
+      assert.ok(n.length <= 120, 'note 不许超 120 字')
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+/**
  * ⑦ 子代理标记：宿主里**没有** `subagent/start|end` 事件，
  * 判据在 `SessionHeader`（`origin:'subagent'` / `parentSession` / `delegationDepth`）。
  * 子代理的 token 是真花的钱，照样要报，但要在 note 里标出来。

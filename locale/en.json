@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Fangcun task board",
-    "description": "Show Fangcun (tegula) todos inside DSH and report this session's token usage back to the Fangcun ledger."
+    "description": "Fangcun (tegula) inside DSH: project context, requirements and memory; task tools, questionnaires, dispatch intake, and token usage reporting."
   }
 }

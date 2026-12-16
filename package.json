@@ -1,7 +1,7 @@
 {
   "name": "dsh-fangcun",
   "version": "0.7.29",
-  "description": "方寸（tegula）任务看板 × DSH：在 DSH 里看方寸待办、把本会话 token 用量报回方寸账本。只走方寸的 MCP 接口，不 import 方寸代码。",
+  "description": "方寸（tegula）任务看板 × DSH：读项目上下文 / 需求 / 记忆，用 fangcun_* 工具查卡、建卡、回写、出问卷、提决策，接收派单开会话，并把本会话 token 用量报回方寸账本。只走方寸的 MCP 接口，不 import 方寸代码。",
   "keywords": [
     "dsh",
     "dsh-plugin",
