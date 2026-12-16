@@ -149,9 +149,17 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', () =
 
   const registered = []
   const deps = []
+  const commandDefs = []
   const fakeRoot = {
     inject(list, cb) {
       deps.push(list)
+      if (list.includes('commands')) {
+        cb({
+          commands: { register: (def) => { commandDefs.push(def); return () => {} } },
+          effect: (fn) => { fn() },
+        })
+        return
+      }
       cb({
         webServer: { register: (r) => { registered.push(r); return () => {} } },
         effect: (fn) => { fn() },
@@ -159,9 +167,26 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', () =
     },
   }
   mod.default.apply(fakeRoot)
-  assert.deepEqual(deps, [['webServer']])
+  assert.deepEqual(deps, [['webServer'], ['commands']])
   assert.equal(registered.length, mod.ROUTES.length)
   assert.equal(registered[0].path, '/fangcun/health.json')
+  // 2026-12-16（D-549）：DSH 内聊项目命令 —— 只把一条用户消息交给当前会话的 agent。
+  assert.equal(commandDefs.length, 1)
+  assert.equal(commandDefs[0].name, 'fangcun-chat')
+  const followups = []
+  const reply = commandDefs[0].handler({
+    agent: { followup: (m) => { followups.push(m) } },
+    rawInput: ' demo 这个项目卡在哪',
+  })
+  assert.equal(reply.kind, 'success')
+  assert.equal(followups.length, 1)
+  assert.equal(followups[0].role, 'user')
+  assert.equal(followups[0].source.kind, 'user')
+  assert.match(followups[0].content[0].text, /fangcun_context/)
+  assert.match(followups[0].content[0].text, /demo/)
+  assert.match(followups[0].content[0].text, /这个项目卡在哪/)
+  assert.equal(commandDefs[0].handler({ rawInput: '' }).kind, 'error')
+  assert.equal(commandDefs[0].handler({ agent: {}, rawInput: 'demo' }).kind, 'error')
 })
 
 /**
