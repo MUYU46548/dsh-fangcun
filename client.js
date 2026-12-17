@@ -697,6 +697,9 @@ window.__ModuleLoader__.load({
       '.fcp-action:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary))}',
       '.fcp-action:disabled{opacity:.55;cursor:default}',
       '.fcp-action-primary{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}',
+      '.fcp-wrap-foot{display:flex}',
+      '.fcp-btn-foot{padding:0 8px}',
+      '.fcp-btn-compact{width:28px;padding:0;justify-content:center}',
     ].join('\n')
 
     /**
@@ -704,7 +707,11 @@ window.__ModuleLoader__.load({
      * 不再要求用户记 /fangcun-chat：点按钮 → 列登记项目 → 点「聊项目 / 规划」直接开或续会话，
      * 成功后用宿主 uiWorkspace.openSession 切过去；仍由 DSH 的模型/循环聊天与规划。
      */
-    function ProjectChatSeat() {
+    function ProjectChatSeat(props) {
+      // 2026-12-17：同一个面板两处挂载 —— 会话里的 composer 工具行（默认），
+      // 以及侧栏底部 sidebar.footer.action（根作用域，没有会话/停在首页时也能进）。
+      const footer = Boolean(props && props.placement === 'footer')
+      const compact = footer && Boolean(props && props.compact)
       const [open, setOpen] = useState(false)
       const [loading, setLoading] = useState(false)
       const [projects, setProjects] = useState([])
@@ -712,6 +719,8 @@ window.__ModuleLoader__.load({
       const [busyKey, setBusyKey] = useState('')
       const [notice, setNotice] = useState('')
       const wrapRef = useRef(null)
+      const btnRef = useRef(null)
+      const [anchor, setAnchor] = useState(null)
 
       const load = async () => {
         setLoading(true)
@@ -728,12 +737,31 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const toggle = () => {
+      const toggle = (e) => {
         const next = !open
         setOpen(next)
         setNotice('')
         setError('')
-        if (next) void load()
+        if (next) {
+          if (footer) {
+            // 侧栏底部可能裁切绝对定位的浮层：改成 fixed，按按钮当前位置开在它上方。
+            const el = (e && e.currentTarget) || btnRef.current
+            try {
+              const r = el && typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null
+              if (r) {
+                const left = Math.max(8, Math.round(r.left))
+                const vw = Number(window.innerWidth) > 0 ? Number(window.innerWidth) : 1024
+                const vh = Number(window.innerHeight) > 0 ? Number(window.innerHeight) : 768
+                setAnchor({
+                  left,
+                  bottom: Math.max(8, Math.round(vh - r.top + 8)),
+                  width: Math.max(240, Math.min(360, Math.round(vw - left - 12))),
+                })
+              }
+            } catch { /* 量不到就退回类样式里的定位 */ }
+          }
+          void load()
+        }
       }
 
       useEffect(() => {
@@ -785,17 +813,29 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('div', { className: 'fcp-wrap', ref: wrapRef },
+      const panelStyle = footer && anchor
+        ? { position: 'fixed', left: anchor.left + 'px', bottom: anchor.bottom + 'px', width: anchor.width + 'px' }
+        : undefined
+      // 侧栏收成 56px 窄轨（wide=false）时只放一个 16px 气泡图标，靠 title / aria-label 说清是什么。
+      const chatIcon = h('svg', {
+        width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
+      }, h('path', {
+        d: 'M3 3.5h10a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H7l-2.5 2.2V10.5H3a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z',
+        stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round', strokeLinecap: 'round',
+      }))
+      return h('div', { className: 'fcp-wrap' + (footer ? ' fcp-wrap-foot' : ''), ref: wrapRef },
         h('style', null, PROJECT_SEAT_CSS),
         h('button', {
           type: 'button',
-          className: 'fcp-btn',
+          className: 'fcp-btn' + (footer ? ' fcp-btn-foot' : '') + (compact ? ' fcp-btn-compact' : ''),
+          ref: btnRef,
           'aria-haspopup': 'dialog',
           'aria-expanded': open ? 'true' : 'false',
-          title: '方寸项目：聊项目 / 开始规划',
+          'aria-label': compact ? '聊项目' : undefined,
+          title: footer ? '方寸项目：打开聊项目 / 规划会话' : '方寸项目：聊项目 / 开始规划',
           onClick: toggle,
-        }, '聊项目', h('span', { className: 'fcp-caret', 'aria-hidden': 'true' }, '▾')),
-        open ? h('div', { className: 'fcp-panel', role: 'dialog', 'aria-label': '方寸项目' },
+        }, ...(compact ? [chatIcon] : ['聊项目', h('span', { className: 'fcp-caret', 'aria-hidden': 'true' }, '▾')])),
+        open ? h('div', { className: 'fcp-panel', role: 'dialog', 'aria-label': '方寸项目', style: panelStyle },
           h('div', { className: 'fcp-head' },
             h('span', { className: 'fcp-title' }, '方寸项目 · 选一个'),
             h('button', { type: 'button', className: 'fcp-close', 'aria-label': '关闭', onClick: () => setOpen(false) }, '×'),
@@ -831,6 +871,11 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 侧栏底部的入口（根作用域：没有会话、停在首页/设置页也看得到；窄轨时只留图标）。 */
+    function ProjectFooterSeat(props) {
+      return h(ProjectChatSeat, { placement: 'footer', compact: Boolean(props && props.wide === false) })
+    }
+
     function apply(ctx) {
       currentCtx = ctx
       report('client-apply')
@@ -854,6 +899,18 @@ window.__ModuleLoader__.load({
           label: '聊项目',
         }, ProjectChatSeat)
         report('client-project-seat')
+        return off
+      })
+      // 2026-12-17：composer 的 conversation.input.left 是 session 作用域 —— 没有会话时
+      // 整行不渲染。再挂一个根作用域的侧栏底部入口，首页/任何页面都能进「聊项目」。
+      slots.inject('sidebar.footer.action', () => {
+        const off = slots.register({
+          name: 'sidebar.footer.action',
+          id: 'fangcun-project-chat-foot',
+          order: 40,
+          label: '聊项目',
+        }, ProjectFooterSeat)
+        report('client-footer-seat')
         return off
       })
     }

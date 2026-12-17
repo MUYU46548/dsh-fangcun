@@ -80,7 +80,10 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
   const slots = {
     inject(name, fn) {
       injected.push(name)
-      assert.ok(name === 'settings.section' || name === 'conversation.input.left', '只往两个已知 slot 注入，拿到：' + name)
+      assert.ok(
+        name === 'settings.section' || name === 'conversation.input.left' || name === 'sidebar.footer.action',
+        '只往三个已知 slot 注入，拿到：' + name,
+      )
       fn()
     },
     register(options, component) {
@@ -89,10 +92,14 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
     },
   }
   mod.apply({ get: (name) => (name === 'slots' ? slots : undefined) })
-  assert.deepEqual(injected.slice().sort(), ['conversation.input.left', 'settings.section'].sort())
-  assert.equal(registered.length, 2, '必须注册设置一节 + composer 工具行的聊项目按钮')
+  assert.deepEqual(
+    injected.slice().sort(),
+    ['conversation.input.left', 'settings.section', 'sidebar.footer.action'].sort(),
+  )
+  assert.equal(registered.length, 3, '必须注册设置一节 + composer 工具行按钮 + 侧栏底部入口')
   const section = registered.find((r) => r.options.name === 'settings.section')
   const seat = registered.find((r) => r.options.name === 'conversation.input.left')
+  const foot = registered.find((r) => r.options.name === 'sidebar.footer.action')
   assert.ok(section && seat)
   assert.equal(section.options.id, 'dsh-fangcun')
   assert.equal(typeof section.options.label, 'function')
@@ -101,6 +108,10 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
   assert.equal(seat.options.id, 'fangcun-project-chat')
   assert.equal(seat.options.label, '聊项目')
   assert.equal(typeof seat.component, 'function')
+  assert.ok(foot, '根作用域的侧栏底部入口必须注册（没有会话时 composer 不渲染）')
+  assert.equal(foot.options.id, 'fangcun-project-chat-foot')
+  assert.equal(foot.options.label, '聊项目')
+  assert.equal(typeof foot.component, 'function')
 })
 
 test('④ 没 slots 服务时安静退场（老宿主不炸）', () => {
@@ -288,4 +299,40 @@ test('⑦ 聊项目按钮：真渲染出按钮（不是只有命令），且调�
   assert.ok(btn, '必须渲染一个真 button')
   assert.equal(btn.props.type, 'button')
   assert.equal(btn.props['aria-haspopup'], 'dialog')
+
+  // 2026-12-17：侧栏底部（sidebar.footer.action → 根作用域）同一面板再挂一次。
+  // 真调用两层：footer 席位组件 → 真实 ProjectChatSeat(placement=footer) 的树。
+  const foot = registered.find((r) => r.options.name === 'sidebar.footer.action')
+  assert.ok(foot, '侧栏底部必须注册聊项目入口')
+  const footVNode = foot.component()
+  assert.equal(typeof footVNode.type, 'function', '底部席位把 placement=footer 交给真实面板组件')
+  const footTree = footVNode.type(footVNode.props || {})
+  assert.equal(footTree.type, 'div')
+  assert.match(String(footTree.props.className || ''), /fcp-wrap-foot/, '底部实例走 footer 形态')
+  const footTexts = []
+  const walkFoot = (node) => {
+    if (node == null) return
+    if (typeof node === 'string') { footTexts.push(node); return }
+    if (Array.isArray(node)) { node.forEach(walkFoot); return }
+    if (typeof node === 'object' && Array.isArray(node.children)) node.children.forEach(walkFoot)
+  }
+  walkFoot(footTree)
+  assert.ok(footTexts.includes('聊项目'), '底部按钮首屏同样直接显示“聊项目”：' + footTexts.join('|'))
+  const footBtn = findButton(footTree)
+  assert.ok(footBtn, '底部入口也必须是真 button，不是让人敲命令')
+  assert.equal(footBtn.props.type, 'button')
+  assert.equal(footBtn.props['aria-haspopup'], 'dialog')
+  assert.equal(typeof footBtn.props.onClick, 'function', '底部按钮点击要打开同一个项目面板')
+
+  // 2026-12-17：sidebar.footer.action 的 ownerProps 带 wide（false = 56px 窄轨）。
+  // 窄轨时不能把「聊项目 ▾」硬塞进 56px：改成一个 28×28 气泡图标按钮，名字靠 aria-label/title。
+  const railVNode = foot.component({ wide: false })
+  const railTree = railVNode.type(railVNode.props || {})
+  assert.match(String(railTree.props.className || ''), /fcp-wrap-foot/)
+  const railBtn = findButton(railTree)
+  assert.ok(railBtn, '窄轨时仍要有可点的真 button')
+  assert.match(String(railBtn.props.className || ''), /fcp-btn-compact/)
+  assert.equal(railBtn.props['aria-label'], '聊项目')
+  assert.match(String(railBtn.props.title || ''), /聊项目/)
+  assert.equal(typeof railBtn.props.onClick, 'function')
 })

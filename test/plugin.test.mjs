@@ -938,6 +938,19 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     assert.equal(bothFlags.kind, 'error')
     assert.match(bothFlags.text, /不能同时用/)
 
+    // 2026-12-17：只认 kind 对得上的映射 —— 只有规划会话时，/fangcun-chat --resume
+    // 不能把规划会话劫来聊项目（picker 的 preferredKind 只是优先，不是过滤）。
+    const mapBeforeOnlyPlan = fs.readFileSync(mapFile, 'utf-8')
+    fs.appendFileSync(mapFile, JSON.stringify({
+      at: new Date().toISOString(), sessionId: 'fangcun-plan-onlyplan-x1', project: 'onlyplan',
+      title: '规划 · onlyplan', cwd: path.resolve(tmp), kind: 'plan',
+    }) + '\n', 'utf8')
+    const chatNoChat = await chatCommand.handler({ rawInput: '--resume onlyplan 聊两句' })
+    assert.equal(chatNoChat.kind, 'error', '只有规划会话时不许被 --resume 聊天劫走')
+    assert.match(chatNoChat.text, /还没有「onlyplan」的项目聊天会话记录/)
+    assert.equal(resumed.length, 1, '不许 resume 规划会话')
+    fs.writeFileSync(mapFile, mapBeforeOnlyPlan, 'utf8')
+
     const missing = await chatCommand.handler({ rawInput: '--new' })
     assert.equal(missing.kind, 'error', '--new 没项目 id 不许瞎建')
     assert.equal(created.length, 1, '缺参数不调用 agents.create')
