@@ -1,5 +1,15 @@
 # 变更记录
 
+## 未发布（2026-12-18）· 规划控制面 v0.2 第二刀 A-2
+
+**新**（配套方寸 A-1，commit `047d7b5`）：
+- `/fangcun-plan` 的当前会话 / `--new` / `--resume` 改为先向方寸 `planning_round_open` 要回合；不再取旧 `planning_taskbook`。启动消息 = 方寸回执的状态 + 插件只写“认知工人怎么提交”的回合协议。
+- 新增 `lib/planningRounds.js`：DSH 会话 ↔ 方寸项目绑定（`.dsh-chat/planning-sessions.json`，旧 `sessions.jsonl` 的 kind=plan 行兜底）、回合开/收调用、状态与回执文本、工具前闸判定、对直接内部口的拒绝。
+- 模型工具新增 `fangcun_plan_state`（只读）与 `fangcun_plan_submit`（提交当前回合；roundId / baseRevision 由方寸状态填，不接受模型自报）。`tools/pre-execute` 对无绑定、无开放回合、读不到状态、直接调 `planning_*` 的情况都拒绝；`agent/turn-stopping` 对未提交回合每个回合只催一次。
+- 移除插件旧规划任务书提示（`buildProjectPlanPrompt` / `buildProjectPlanResumePrompt` / `fetchPlanningTaskbook`）。
+- 测试：新增 `test/planning-rounds.test.mjs` 7 条；`npm test` **270 / 0**；跨仓冒烟（方寸 A-1 真实 MCP 处理器 + 插件 `planningRounds` 调用）通过。
+- 注：没有在运行中的 DSH 里重载 / 重启；真实 `/fangcun-plan` 的宿主内验证要等下一次正常启动。方寸 A-1 也尚未装入当前运行中的方寸。
+
 ## 未发布（2026-12-17）· 修「方寸未连接」超时误报
 
 **修**（用户 2026-12-17：「方寸 · 未连接是一个已经持续很久的 BUG」）：

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  buildProjectChatPrompt, buildProjectPlanPrompt, buildProjectPlanResumePrompt, buildProjectSavePrompt,
+  buildProjectChatPrompt, buildProjectSavePrompt,
   parseProjectChatInput, parseProjectPlanInput, pickProjectSession,
 } from '../lib/chat.js'
 
@@ -61,21 +61,4 @@ test('结论回写消息：点名 fangcun_write / decision_propose 只能待审�
   assert.match(text, /待审批/)
   assert.match(text, /不要替项目编/)
   assert.match(text, /结论原文：先做入口一条，不再铺第二摊/)
-})
-
-test('规划启动消息：任务书只取方寸那一份，插件只附关注点；续开不重灌任务书', () => {
-  const book = '<!-- fc-plan v1\nmode: artifact\n-->\n先无条件刷新现状包\n## 交付物切片\n- 用户能做什么 / 看到什么：打开页面\n不要替用户批准规划'
-  const text = buildProjectPlanPrompt(book, '先看最小成品')
-  assert.ok(text.startsWith(book), '任务书原文必须原样作为启动消息开头')
-  assert.match(text, /用户这次先给的关注点：先看最小成品/)
-  assert.equal(buildProjectPlanPrompt(book, '   '), book, '没给关注点就原样是方寸任务书，不编一句')
-  assert.throws(() => buildProjectPlanPrompt('   ', 'x'), /缺方寸 planning_taskbook/, '没有方寸任务书就不许自己拼一套')
-  assert.doesNotMatch(book, /ask_user_question/, '插件不再自己写“先问用户”的第二套规则（那归方寸调度）')
-
-  const resume = buildProjectPlanResumePrompt('sitian', '继续上次的切片')
-  assert.match(resume, /继续方寸项目「sitian」上次的规划会话/)
-  assert.match(resume, /不要重问已回答的问题/)
-  assert.match(resume, /不要替用户批准规划/)
-  assert.match(resume, /这次关注点：继续上次的切片/)
-  assert.ok(!buildProjectPlanResumePrompt('sitian', '').includes('这次关注点'), '没给关注点就不要编一句')
 })
