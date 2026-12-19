@@ -415,7 +415,8 @@ test('⑨ 用户动作口：模型不能直接调；helper 转发 answer / edit 
   const text = planningUserActionText(answered, 'answer')
   assert.match(text, /方寸已接受用户动作：回答待答想要/)
   assert.match(text, /下一动作：await_confirm/)
-  assert.match(text, /fangcun-plan-confirm/)
+  assert.match(text, /方寸规划控制台/)
+  assert.match(text, /不要.*敲命令|不要让用户敲命令/)
 
   const unknownAction = await callPlanningUserAction(callTool, 'nope', 'demo')
   assert.equal(unknownAction.ok, false)
@@ -438,12 +439,14 @@ test('⑨ 用户动作口：模型不能直接调；helper 转发 answer / edit 
     selectedQuestion: { rowId: 'w-1', question: '先做哪个？' },
     session: { brief: { revision: 2 } },
   })
-  assert.match(askText, /fangcun-plan-answer/)
+  assert.match(askText, /方寸规划控制台/)
+  assert.match(askText, /提交回答/)
   assert.match(askText, /不要替用户回答/)
   const confirmText = planningSubmitText({
     ok: true, accepted: true, nextAction: 'await_confirm', session: { brief: { revision: 2 } },
   })
-  assert.match(confirmText, /fangcun-plan-confirm/)
+  assert.match(confirmText, /方寸规划控制台/)
+  assert.match(confirmText, /确认/)
   assert.match(confirmText, /不要替用户确认/)
 
   const exportCalls = []
@@ -459,5 +462,6 @@ test('⑨ 用户动作口：模型不能直接调；helper 转发 answer / edit 
   const actionExportText = planningUserActionText({
     ok: true, errors: [], nextAction: 'export', session: { brief: { revision: 2, rows: [] } },
   }, 'confirm')
-  assert.match(actionExportText, /fangcun-plan-export/)
+  assert.match(actionExportText, /方寸规划控制台/)
+  assert.match(actionExportText, /导出施工卡/)
 })

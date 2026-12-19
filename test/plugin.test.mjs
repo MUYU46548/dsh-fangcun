@@ -1364,6 +1364,130 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
   }
 })
 
+// ── ⑲b 规划控制台按钮：用户永不敲命令，只点按钮（2026-12-19 · 方寸卡 40e612b6）──
+test('⑲b 规划控制台按钮链路：control-*.md 与 fc-plan mode:control 都由插件开/续规划会话', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-control-buttons-'))
+  const dataDir = path.join(home, 'fangcun')
+  const repo = path.join(home, 'repo')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'registry.yaml'),
+    '- id: demo\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n', 'utf-8')
+  const secret = 'c'.repeat(64)
+  const secretPath = path.join(home, 'dispatch-secret')
+  fs.writeFileSync(secretPath, secret + '\n', 'utf-8')
+  const prevEnv = {
+    DSH_HOME: process.env.DSH_HOME,
+    FANGCUN_DATA_DIR: process.env.FANGCUN_DATA_DIR,
+    FC_DISPATCH_SECRET_PATH: process.env.FC_DISPATCH_SECRET_PATH,
+  }
+  process.env.DSH_HOME = home
+  process.env.FANGCUN_DATA_DIR = dataDir
+  process.env.FC_DISPATCH_SECRET_PATH = secretPath
+  const created = []
+  const followups = []
+  const fakeRoot = {
+    effect(fn) { fn() },
+    on() { return () => {} },
+    inject(list, cb) {
+      if (list.includes('commands')) {
+        cb({ commands: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      if (list.includes('webServer')) {
+        cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      cb({ effect: (fn) => { fn() } })
+    },
+    get(name) {
+      if (name === 'agents') {
+        return {
+          create: async (opts) => {
+            created.push(opts)
+            if (typeof opts.setup === 'function') await opts.setup({ stub: 'agentCtx' })
+            const agent = {
+              id: opts.sessionId,
+              session: { id: opts.sessionId, header: { cwd: opts && opts.meta && opts.meta.cwd } },
+              followup: (m) => { followups.push(m) },
+            }
+            return { agent }
+          },
+          get: () => undefined,
+          resume: async () => { throw new Error('本测试不需要 resume') },
+        }
+      }
+      if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+      if (name === 'sessionTitle') return { rename: () => {} }
+      if (name === 'workspaceRegistry') return { resolveByPath: async () => ({ attachSession: async () => {} }) }
+      if (name === 'sessions') return { flush: async () => {} }
+      if (name === 'tools') return { register: () => () => {} }
+      if (name === 'systemPrompt') return { section: () => () => {}, context: () => () => {} }
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const dir = path.join(dataDir, '.dispatch-dsh')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'dispatch-settings.json'),
+    JSON.stringify({ enabled: true, cooldownSec: 0, dailyCap: 0, concurrency: 1 }), 'utf-8')
+  const sign = (project, at, body) => signDispatch(secret, {
+    source: 'gui', project, at, kind: 'plan',
+    nonce: 'd'.repeat(32), chars: body.length, missing: [], body,
+  })
+  const writeFile = (name, project, at, body, sig) => {
+    fs.writeFileSync(path.join(dir, name), [
+      '<!-- fangcun-dispatch v1',
+      `project: ${project}`,
+      `at: ${at}`,
+      'kind: plan',
+      'source: gui',
+      `nonce: ${'d'.repeat(32)}`,
+      `sig: ${sig}`,
+      `chars: ${body.length}`,
+      '-->',
+      '',
+      body,
+    ].join('\n'), 'utf-8')
+  }
+  const wait = async (cond, timeout = 4000) => {
+    const end = Date.now() + timeout
+    while (Date.now() < end) {
+      if (cond()) return true
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    return false
+  }
+  try {
+    await withPlanningPipe({}, async (fakePlanning) => {
+      const at1 = '2026-12-19T16:00:00.000Z'
+      const body1 = '<!-- fc-plan v1\nmode: control\nresume: 1\nfocus: 先做按钮\n-->\n\n方寸控制台：用户点了按钮'
+      const file1 = 'control-demo-20261219160000.md'
+      writeFile(file1, 'demo', at1, body1, sign('demo', at1, body1))
+      const at2 = '2026-12-19T16:00:01.000Z'
+      const body2 = '<!-- fc-plan v1\nmode: control\nresume: 0\nfocus: \n-->\n\n方寸控制台：开始规划'
+      const file2 = 'dispatch-demo-20261219160001.md'
+      writeFile(file2, 'demo', at2, body2, sign('demo', at2, body2))
+      mod.default.apply(fakeRoot, { dataDir })
+      assert.ok(await wait(() => followups.length >= 2 && created.length >= 2), '控制信号与开始规划派单都应开规划会话')
+      assert.ok(await wait(() => !fs.existsSync(path.join(dir, file1)) && !fs.existsSync(path.join(dir, file2))),
+        '控制文件/派单成功后必须删掉')
+      assert.ok(fakePlanning.calls.filter((c) => c.name === 'planning_round_open' && c.args.project === 'demo').length >= 2,
+        '必须由方寸控制面开回合')
+      assert.ok(created.every((c) => /^fangcun-plan-/.test(String(c.sessionId))))
+      assert.ok(followups.every((m) => /方寸规划回合/.test(m.content[0].text) && /fangcun_plan_submit/.test(m.content[0].text)))
+      assert.ok(followups.every((m) => !/方寸派单/.test(m.content[0].text)), 'control 标记不许落回旧派单任务书')
+    })
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 // ── ⑳ Agent Teams：DSH“聊项目”面板的可选开关（2026-12-19 · 问卷 1219-dsh-agent-team S1）──
 //
 // 用户改答：不改方寸设置页，直接在 DSH 调方寸任务时按需选开“智能体团队协作”。
