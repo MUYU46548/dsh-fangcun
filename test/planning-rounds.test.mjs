@@ -292,6 +292,20 @@ test('⑦ 回合启动消息：方寸状态带进 prompt，工具与提交规则
   assert.match(fresh, /quote:<用户原话片段>/, '证据口提示必须写方寸真能核的 quote: / card: / decision: 等')
   assert.match(fresh, /#sha256=<hex>/)
   assert.doesNotMatch(fresh, /planning_taskbook/)
+  // 2026-12-19：旧双模式保留、只换旧产物 —— prompt 里写明定向 / 全项目范围与统一新产物
+  const targetedState = makeState(roundOf('r-targeted', 5))
+  targetedState.session.planningMode = 'targeted'
+  targetedState.session.planningFocus = '只做规划页按钮'
+  const targetedPrompt = buildPlanningRoundPrompt(targetedState, { focus: '只做规划页按钮', continued: false })
+  assert.match(targetedPrompt, /定向规划/)
+  assert.match(targetedPrompt, /只做规划页按钮/)
+  assert.match(targetedPrompt, /施工任务卡/)
+  assert.match(targetedPrompt, /不要写旧的规划备忘 \/ 阶段卡/)
+  const fullState = makeState(roundOf('r-full', 5))
+  fullState.session.planningMode = 'full'
+  const fullPrompt = buildPlanningRoundPrompt(fullState, { focus: '', continued: false })
+  assert.match(fullPrompt, /全项目规划/)
+  assert.match(fullPrompt, /不要写旧的规划备忘 \/ 阶段卡/)
 
   const continued = buildPlanningRoundPrompt(state, { focus: '继续', continued: true })
   assert.match(continued, /这一棒回到一个已经打开的回合/)

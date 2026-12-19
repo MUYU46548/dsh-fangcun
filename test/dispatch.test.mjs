@@ -308,6 +308,7 @@ test('⑫b2 fc-plan control 标记：方寸控制台按钮的“开始/继续”
     '<!-- fc-plan v1',
     'mode: control',
     'resume: 1',
+    'planMode: targeted',
     'focus: 先把按钮做出来',
     '-->',
     '',
@@ -317,11 +318,13 @@ test('⑫b2 fc-plan control 标记：方寸控制台按钮的“开始/继续”
   assert.equal(m.present, true)
   assert.equal(m.mode, 'control')
   assert.equal(m.resume, true)
+  assert.equal(m.planMode, 'targeted')
   assert.equal(m.focus, '先把按钮做出来')
   assert.ok(!m.body.includes('fc-plan'))
   const start = parsePlanMarker('<!-- fc-plan v1\nmode: control\nresume: 0\nfocus: \n-->\n正文')
   assert.equal(start.mode, 'control')
   assert.equal(start.resume, false)
+  assert.equal(start.planMode, undefined, '没写 planMode 的继续信号不强行改范围')
   const bad = parsePlanMarker('<!-- fc-plan v1\nmode: control\nresume: 1\nfocus: a --> b\n-->\n正文')
   assert.equal(bad.mode, 'control', '坏 focus 不清掉 mode：仍按控制面开回合')
   assert.equal(bad.focus, '', '坏 focus 必须丢弃')

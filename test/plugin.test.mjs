@@ -1466,7 +1466,7 @@ test('⑲b 规划控制台按钮链路：control-*.md 与 fc-plan mode:control �
       const file1 = 'control-demo-20261219160000.md'
       writeFile(file1, 'demo', at1, body1, sign('demo', at1, body1))
       const at2 = '2026-12-19T16:00:01.000Z'
-      const body2 = '<!-- fc-plan v1\nmode: control\nresume: 0\nfocus: \n-->\n\n方寸控制台：开始规划'
+      const body2 = '<!-- fc-plan v1\nmode: control\nresume: 0\nplanMode: targeted\nfocus: 只做按钮\n-->\n\n方寸控制台：开始规划'
       const file2 = 'dispatch-demo-20261219160001.md'
       writeFile(file2, 'demo', at2, body2, sign('demo', at2, body2))
       mod.default.apply(fakeRoot, { dataDir })
@@ -1475,6 +1475,9 @@ test('⑲b 规划控制台按钮链路：control-*.md 与 fc-plan mode:control �
         '控制文件/派单成功后必须删掉')
       assert.ok(fakePlanning.calls.filter((c) => c.name === 'planning_round_open' && c.args.project === 'demo').length >= 2,
         '必须由方寸控制面开回合')
+      assert.ok(fakePlanning.calls.some((c) => c.name === 'planning_round_open'
+        && c.args.mode === 'targeted' && c.args.focus === '只做按钮'),
+        '控制台开始规划必须把定向模式与 focus 传给方寸（旧双模式保留）')
       assert.ok(created.every((c) => /^fangcun-plan-/.test(String(c.sessionId))))
       assert.ok(followups.every((m) => /方寸规划回合/.test(m.content[0].text) && /fangcun_plan_submit/.test(m.content[0].text)))
       assert.ok(followups.every((m) => !/方寸派单/.test(m.content[0].text)), 'control 标记不许落回旧派单任务书')
