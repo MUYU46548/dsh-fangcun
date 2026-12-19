@@ -4,6 +4,7 @@
 
 - `buildPlanningRoundPrompt` 在每种回合提示里写明：DSH 内置的 `/goal` / `/plan` 不属于方寸规划回合；不要为本回合自动创建 DSH 长期 goal，也不要自动进入计划模式；只有用户明确要求时使用；本回合完成以 `fangcun_plan_submit` 的回执为准。这是把“靠 AI 自觉”改成显式边界，避免与方寸控制面的目标 / 回合 / 门禁 / 用户确认重复。
 - 测试：`test/planning-rounds.test.mjs` ⑦ / ⑧ 增加边界文案断言；`npm test` **274 / 0**。
+- 追加：`test/plugin.test.mjs` ⑥ 补 `/fangcun-plan-edit` 用户动作口转发与 `/fangcun-plan` 在 gate_round 下自动投递门禁题回合包的覆盖；`npm test` **274 / 0**。
 
 ## 未发布（2026-12-19）· 规划导出版（commit → 施工任务卡）
 

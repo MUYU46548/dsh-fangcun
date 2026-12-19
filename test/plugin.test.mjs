@@ -390,6 +390,26 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   })
 
   // 用户回答问题（2026-12-19）：answer 后 nextAction=gate_round 时自动开下一 gate 回合并投递。
+  await withPlanningPipe({
+    userResults: {
+      planning_user_edit: {
+        ok: true, errors: [], nextAction: 'plan_round',
+        session: { project: 'demo', state: 'active', brief: { revision: 2, rows: [] } },
+      },
+    },
+  }, async (fake) => {
+    const editCommand = commandDefs.find((d) => d.name === 'fangcun-plan-edit')
+    assert.ok(editCommand)
+    const reply = await editCommand.handler({ rawInput: 'demo w-1 新的说法' })
+    assert.equal(reply.kind, 'success', JSON.stringify(reply))
+    assert.match(reply.text, /改账本行/)
+    assert.ok(fake.calls.some((c) => c.name === 'planning_user_edit' && c.args.project === 'demo'
+      && c.args.op && c.args.op.id === 'w-1' && c.args.op.text === '新的说法'),
+    '改行必须走规划用户动作口并带 op.id / op.text')
+    assert.equal((await editCommand.handler({ rawInput: 'demo w-1' })).kind, 'error')
+  })
+
+  // 用户回答问题（2026-12-19）：answer 后 nextAction=gate_round 时自动开下一 gate 回合并投递。
   const prevFcData = process.env.FANGCUN_DATA_DIR
   const answerData = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-plan-answer-'))
   process.env.FANGCUN_DATA_DIR = answerData
@@ -441,6 +461,29 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
       assert.match(answerFollowups[0].content[0].text, /门禁题/)
       assert.match(answerFollowups[0].content[0].text, /row-gate:w-1/)
       assert.match(reply.text, /下一回合已开/)
+    })
+
+    // /fangcun-plan 在控制面下一步是 gate_round 时，开 gate 并投递含门禁题的回合包。
+    await withPlanningPipe({
+      openRound: {
+        ok: true, opened: true, project: 'demo', file: 'task-data/规划会话/demo.json',
+        nextAction: 'await_round', round: gateRound, selectedQuestion: null, session: gateSession,
+      },
+    }, async (fake) => {
+      const planGateFollowups = []
+      const reply = await planCommand.handler({
+        agent: {
+          followup: (m) => { planGateFollowups.push(m) },
+          session: { header: { cwd: 'E:/CODE/CangKu/fangcun' }, sessionId: 's-plan-gate-test' },
+        },
+        rawInput: 'demo 先补证据',
+      })
+      assert.equal(reply.kind, 'success', JSON.stringify(reply))
+      assert.ok(fake.calls.some((c) => c.name === 'planning_round_open' && c.args.project === 'demo'))
+      assert.equal(planGateFollowups.length, 1)
+      assert.match(planGateFollowups[0].content[0].text, /门禁题（gate）/)
+      assert.match(planGateFollowups[0].content[0].text, /row-gate:w-1/)
+      assert.match(planGateFollowups[0].content[0].text, /不要为本回合自动创建 DSH 长期 goal/)
     })
   } finally {
     if (prevFcData === undefined) delete process.env.FANGCUN_DATA_DIR
