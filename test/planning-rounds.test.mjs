@@ -286,6 +286,8 @@ test('⑦ 回合启动消息：方寸状态带进 prompt，工具与提交规则
   assert.match(fresh, /fangcun_plan_state/)
   assert.match(fresh, /fangcun_plan_submit/)
   assert.match(fresh, /用户这轮关注：先问清最小成品/)
+  assert.match(fresh, /不要为本回合自动创建 DSH 长期 goal/)
+  assert.match(fresh, /也不要自动进入 \/plan 计划模式/)
   assert.match(fresh, /只回答一个 want 时给 id、answer 和 evidence/)
   assert.match(fresh, /quote:<用户原话片段>/, '证据口提示必须写方寸真能核的 quote: / card: / decision: 等')
   assert.match(fresh, /#sha256=<hex>/)
@@ -318,6 +320,7 @@ test('⑧ pack / gate / delivery：各自协议、状态文本与 MCP 字段转�
   assert.match(gatePrompt, /expected：file/)
   assert.match(gatePrompt, /这条判断的依据文件在哪/)
   assert.match(gatePrompt, /gateAnswers/)
+  assert.match(gatePrompt, /只有用户明确要求时才用它们/)
   assert.match(gatePrompt, /不能改 ops/)
 
   const deliveryRound = { id: 'r-delivery', kind: 'delivery', baseRevision: 2, openedAt: '2026-12-19T00:00:00.000Z', status: 'open' }

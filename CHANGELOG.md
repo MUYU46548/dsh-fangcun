@@ -1,5 +1,10 @@
 # 变更记录
 
+## 未发布（2026-12-19）· 规划回合边界：不自动造 DSH goal / plan
+
+- `buildPlanningRoundPrompt` 在每种回合提示里写明：DSH 内置的 `/goal` / `/plan` 不属于方寸规划回合；不要为本回合自动创建 DSH 长期 goal，也不要自动进入计划模式；只有用户明确要求时使用；本回合完成以 `fangcun_plan_submit` 的回执为准。这是把“靠 AI 自觉”改成显式边界，避免与方寸控制面的目标 / 回合 / 门禁 / 用户确认重复。
+- 测试：`test/planning-rounds.test.mjs` ⑦ / ⑧ 增加边界文案断言；`npm test` **274 / 0**。
+
 ## 未发布（2026-12-19）· 规划导出版（commit → 施工任务卡）
 
 - 方寸主仓：`PlanningSession` 增加可选 `lastExport` 台账（`PlanningExportRecord`）；`planningSessions.ts` 新增 `exportPlanningControlSession` —— 只在用户确认后、无待处理回执、下一步为 `export` 时，把 `kind=slice` 的行用既有 `createTask` 逐个建成施工任务卡（标题 `施工：<切片>`、正文带 `[规划会话:<项目>]` / `[规划行:<行id>]` / 证据口 / 依赖），并落 `lastExport`；重复导出幂等返回同一批卡，不重复建卡；无 slice 拒绝导出空结果；`mcp/tools.ts` 新增内部写口 `planning_export`。新增 `scripts/test/e2e-planning-export.cjs` **11 / 11**。
