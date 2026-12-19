@@ -287,3 +287,87 @@ test('⑦ 回合启动消息：方寸状态带进 prompt，工具与提交规则
   assert.match(continued, /这一棒回到一个已经打开的回合/)
   assert.match(continued, /用户这轮关注：继续/)
 })
+
+test('⑧ pack / gate / delivery：各自协议、状态文本与 MCP 字段转发', async () => {
+  const packRound = { id: 'r-pack', kind: 'pack', baseRevision: 2, openedAt: '2026-12-19T00:00:00.000Z', status: 'open' }
+  const packState = makeState(packRound, 'await_round')
+  const packPrompt = buildPlanningRoundPrompt(packState, {
+    focus: '刷新现状包', continued: true, dataDir: 'E:/CODE/CangKu/fangcun',
+  })
+  assert.match(packPrompt, /刷新现状包（pack）/)
+  assert.match(packPrompt, /state-pack\.py" --project demo --data "E:\/CODE\/CangKu\/fangcun"/)
+  assert.match(packPrompt, /只刷新现状包，不改账本/)
+  assert.doesNotMatch(packPrompt, /只回答一个 want 时给 id、answer 和 evidence/, 'pack 回合不该给 ops 规则')
+
+  const gateRound = { id: 'r-gate', kind: 'gate', baseRevision: 2, openedAt: '2026-12-19T00:00:00.000Z', status: 'open' }
+  const gateState = makeState(gateRound, 'await_round')
+  gateState.session.gates = [{
+    id: 'g-1', node: 'row', rowId: 'f-1', question: '这条判断的依据文件在哪？', expected: 'file', status: 'open',
+  }]
+  const gatePrompt = buildPlanningRoundPrompt(gateState, {})
+  assert.match(gatePrompt, /开放门禁题（1）/)
+  assert.match(gatePrompt, /g-1/)
+  assert.match(gatePrompt, /expected：file/)
+  assert.match(gatePrompt, /这条判断的依据文件在哪/)
+  assert.match(gatePrompt, /gateAnswers/)
+  assert.match(gatePrompt, /不能改 ops/)
+
+  const deliveryRound = { id: 'r-delivery', kind: 'delivery', baseRevision: 2, openedAt: '2026-12-19T00:00:00.000Z', status: 'open' }
+  const deliveryState = makeState(deliveryRound, 'await_round')
+  deliveryState.session.lastReceipt = {
+    id: 'rcpt-1', at: '2026-12-19T00:00:00.000Z', source: 'test', summary: '已交付第一片',
+    evidence: ['run:test'], receivedAt: '2026-12-19T00:00:00.000Z',
+  }
+  const deliveryText = buildPlanningRoundPrompt(deliveryState, {})
+  assert.match(deliveryText, /待处理回执：rcpt-1 · 已交付第一片/)
+  assert.match(deliveryText, /learnedCandidates/)
+  assert.match(deliveryText, /reviewGaps/)
+  assert.match(deliveryText, /不能改 ops \/ gateAnswers/)
+
+  // 工具转发：gateAnswers → gate_answers；learnedCandidates / reviewGaps → 对应 snake_case
+  const calls = []
+  let state = gateState
+  const deps = {
+    async callTool(name, args) {
+      calls.push({ name, args })
+      if (name === 'planning_session_get') return wrap(state)
+      if (name === 'planning_round_submit') {
+        return wrap({ ok: true, accepted: true, errors: [], nextAction: 'await_confirm', session: { brief: { revision: 3, rows: [] } } })
+      }
+      return wrap({ ok: true })
+    },
+    planningProjectOf: () => 'demo',
+  }
+  const tools = Object.fromEntries(buildTools(deps).map((t) => [t.name, t]))
+  const exec = { agent: { id: 's-plan' } }
+
+  const gateOut = await tools.fangcun_plan_submit.execute({
+    status: 'ok',
+    gateAnswers: [{ demandId: 'g-1', answer: '在 README.md 第 3 行', evidence: ['file:README.md#L3'] }],
+    summary: '门禁已答',
+  }, exec)
+  assert.equal(gateOut.accepted, true, gateOut.text)
+  let submit = calls.find((c) => c.name === 'planning_round_submit')
+  assert.equal(submit.args.kind, 'gate')
+  assert.equal(submit.args.round_id, 'r-gate')
+  assert.equal(submit.args.gate_answers.length, 1)
+  assert.deepEqual(submit.args.gate_answers[0], {
+    demandId: 'g-1', answer: '在 README.md 第 3 行', evidence: ['file:README.md#L3'],
+  })
+  assert.equal('gateAnswers' in submit.args, false, '不能把 camelCase 原样送给方寸 MCP')
+
+  calls.length = 0
+  state = deliveryState
+  const deliveryOut = await tools.fangcun_plan_submit.execute({
+    status: 'ok',
+    learnedCandidates: [{ text: '现状包先摆再写简报', evidence: ['file:README.md#L1'] }],
+    reviewGaps: ['漏了回执附件', '没检查证据时间'],
+    summary: '回执已整理',
+  }, exec)
+  assert.equal(deliveryOut.accepted, true, deliveryOut.text)
+  submit = calls.find((c) => c.name === 'planning_round_submit')
+  assert.equal(submit.args.kind, 'delivery')
+  assert.deepEqual(submit.args.learned_candidates, [{ text: '现状包先摆再写简报', evidence: ['file:README.md#L1'] }])
+  assert.deepEqual(submit.args.review_gaps, ['漏了回执附件', '没检查证据时间'])
+  assert.equal('learnedCandidates' in submit.args, false)
+})

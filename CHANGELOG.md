@@ -1,5 +1,13 @@
 # 变更记录
 
+## 未发布（2026-12-19）· 规划回合：pack / gate / delivery 提交转发
+
+- `lib/planningRounds.js`：`fangcun_plan_submit` / MCP 提交转发补上 `gate_answers`、`learned_candidates`、`review_gaps`（camelCase 入参，snake_case 发给方寸）；`planningStateText` 展示开放门禁题（id / node / row / question / expected）和待处理回执摘要；`buildPlanningRoundPrompt` 按 `pack` / `gate` / `delivery` 回合给出各自协议，pack 回合给出带绝对路径的现状包刷新命令；`planningTurnStopText` 按回合类型提示提交什么。
+- `lib/tool.js`：`fangcun_plan_submit` 参数 schema 增加 `gateAnswers` / `learnedCandidates` / `reviewGaps`；模型可调用的规划工具仍只有 `fangcun_plan_state` / `fangcun_plan_submit`。
+- 配套方寸：`planningSessions.openNextPlanningRound` 在 `refresh_pack` 时开 `pack` 回合；`submitPlanningControlRound` 的 pack 回合 digest 由方寸读盘算（不信调用方自报）。
+- 测试：`npm test` **273 / 0**；方寸 `e2e-planning-session-control` **25 / 25**（含 pack 回合链路与伪造 pack 不采信）。
+- 注：运行中的 DSH 宿主仍是旧 host 半，按用户 2026-12-18 口径未重载 / 未重启；真机宿主验证后置。
+
 ## 未发布（2026-12-19）· DSH 聊项目面板可选开启智能体团队协作（Agent Teams）
 
 **新**（配套问卷 `1219-dsh-agent-team` S1 改答；S2 保持 A）：
