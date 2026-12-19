@@ -60,8 +60,18 @@ async function withPlanningPipe(reply, fn) {
         const args = (req.params && req.params.arguments) || {}
         calls.push({ name, args })
         let result
-        if (name === 'planning_round_open') {
-          if (current && current.ok === false) {
+        if (name === 'planning_session_get') {
+          const st = current && current.state
+          result = {
+            content: [{
+              type: 'text',
+              text: JSON.stringify(st || { ok: true, exists: false, project: args.project }),
+            }],
+          }
+        } else if (name === 'planning_round_open') {
+          if (current && current.openRound) {
+            result = { content: [{ type: 'text', text: JSON.stringify(current.openRound) }] }
+          } else if (current && current.ok === false) {
             result = { content: [{ type: 'text', text: JSON.stringify({
               ok: false,
               ...(current.stage ? { stage: current.stage } : {}),
@@ -378,6 +388,65 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
     assert.match(exportReply.text, /task-a/)
     assert.equal((await exportCommand.handler({ rawInput: '' })).kind, 'error')
   })
+
+  // 用户回答问题（2026-12-19）：answer 后 nextAction=gate_round 时自动开下一 gate 回合并投递。
+  const prevFcData = process.env.FANGCUN_DATA_DIR
+  const answerData = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-plan-answer-'))
+  process.env.FANGCUN_DATA_DIR = answerData
+  try {
+    const gateRound = { id: 'round-gate-1', kind: 'gate', baseRevision: 2, openedAt: '2026-12-19T00:00:00.000Z', status: 'open' }
+    const gateSession = {
+      schema: 1, project: 'demo', id: 'planning-demo', state: 'active',
+      brief: { revision: 2, rows: [] },
+      pack: { digest: 'sha256:fixture', path: 'task-data/现状包/demo.md' },
+      round: gateRound, rounds: [], gates: [{
+        id: 'row-gate:w-1', node: 'row', rowId: 'w-1', question: '请给可核证据',
+        expected: 'file / card / decision / quote / commit / run / criteria',
+        status: 'open', createdAt: '2026-12-19T00:00:00.000Z',
+      }],
+      lastReceipt: null, lastDelivery: null, noProgressStreak: 0, blockedReason: '', commit: null,
+      createdAt: '2026-12-19T00:00:00.000Z', updatedAt: '2026-12-19T00:00:00.000Z',
+    }
+    await withPlanningPipe({
+      state: {
+        ok: true, exists: true, project: 'demo', nextAction: 'ask_user',
+        selectedQuestion: { rowId: 'w-1', question: '先做哪个？', text: '先做哪个？' },
+        session: { project: 'demo', state: 'active', brief: { revision: 1, rows: [] } },
+      },
+      userResults: {
+        planning_user_answer: {
+          ok: true, errors: [], nextAction: 'gate_round',
+          session: { project: 'demo', state: 'active', brief: { revision: 2, rows: [] } },
+        },
+      },
+      openRound: {
+        ok: true, opened: true, project: 'demo', file: 'task-data/规划会话/demo.json',
+        nextAction: 'await_round', round: gateRound, selectedQuestion: null, session: gateSession,
+      },
+    }, async (fake) => {
+      const answerCommand = commandDefs.find((d) => d.name === 'fangcun-plan-answer')
+      const answerFollowups = []
+      const reply = await answerCommand.handler({
+        agent: {
+          followup: (m) => { answerFollowups.push(m) },
+          session: { header: { cwd: 'E:/CODE/CangKu/fangcun' }, sessionId: 's-plan-answer-test' },
+        },
+        rawInput: 'demo 先做界面',
+      })
+      assert.equal(reply.kind, 'success', JSON.stringify(reply))
+      assert.ok(fake.calls.some((c) => c.name === 'planning_session_get' && c.args.project === 'demo'))
+      assert.ok(fake.calls.some((c) => c.name === 'planning_user_answer' && c.args.row_id === 'w-1' && c.args.answer === '先做界面'))
+      assert.ok(fake.calls.some((c) => c.name === 'planning_round_open' && c.args.project === 'demo'))
+      assert.equal(answerFollowups.length, 1)
+      assert.match(answerFollowups[0].content[0].text, /门禁题/)
+      assert.match(answerFollowups[0].content[0].text, /row-gate:w-1/)
+      assert.match(reply.text, /下一回合已开/)
+    })
+  } finally {
+    if (prevFcData === undefined) delete process.env.FANGCUN_DATA_DIR
+    else process.env.FANGCUN_DATA_DIR = prevFcData
+    fs.rmSync(answerData, { recursive: true, force: true })
+  }
 })
 
 /**
