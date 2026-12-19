@@ -17,6 +17,8 @@
 | [after.png](after.png) | 改后：面板多出“开启智能体团队协作（本会话）”复选框（宿主能力可用，默认不勾） |
 | [after-unavailable.png](after-unavailable.png) | 改后：宿主没有 `agentTeams` 服务时复选框禁用并写明原因 |
 
+> 注：本机运行中的 DSH 0.3.0-rc.4 已有 `agentTeams` 服务（原生模型菜单里有“开启智能体团队协作”），正常应显示为可用；`after-unavailable.png` 只是旧宿主 / 裁掉 `agent-team` 包时的降级态演示，不是对当前这台机器的判断。
+
 ## 自检结论（按界面基线）
 
 - 间距：行 `gap:8`、`padding:4px 0 8px`、`min-height:28px`，均为 4 的倍数；字号沿用面板已有的 13 / 12 两档。
