@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
       hidden: 'fc-todo-widget:hidden',
       corner: 'fc-todo-widget:corner',
       pos: 'fc-todo-widget:pos',
+      team: 'fc-project-chat:agent-team',
     }
     const CORNERS = [
       { id: 'tr', label: '右上' },
@@ -700,6 +701,13 @@ window.__ModuleLoader__.load({
       '.fcp-wrap-foot{display:flex}',
       '.fcp-btn-foot{padding:0 8px}',
       '.fcp-btn-compact{width:28px;padding:0;justify-content:center}',
+      '.fcp-team{display:flex;align-items:flex-start;gap:8px;min-height:28px;padding:4px 0 8px;cursor:pointer}',
+      '.fcp-team input{flex:none;width:16px;height:16px;margin:4px 0 0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}',
+      '.fcp-team input:focus-visible{outline:none;box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary));border-radius:4px}',
+      '.fcp-team-text{flex:1;min-width:0;font-size:13px;line-height:1.5;color:var(--dsw-alias-label-primary)}',
+      '.fcp-team-sub{display:block;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}',
+      '.fcp-team-off{cursor:not-allowed;opacity:.7}',
+      '.fcp-team-off input{cursor:not-allowed}',
     ].join('\n')
 
     /**
@@ -721,17 +729,24 @@ window.__ModuleLoader__.load({
       const wrapRef = useRef(null)
       const btnRef = useRef(null)
       const [anchor, setAnchor] = useState(null)
+      const [team, setTeam] = useState(readLS(LS.team) === '1')
+      const [teamCap, setTeamCap] = useState(null)
 
       const load = async () => {
         setLoading(true)
         setError('')
+        setTeamCap(null)
         try {
           const r = await getJson(PROJECT_CHAT)
           if (!r || r.ok !== true) throw new Error((r && r.error) || '读不到项目列表')
           setProjects(Array.isArray(r.projects) ? r.projects : [])
+          setTeamCap(r && r.agentTeams && typeof r.agentTeams === 'object'
+            ? r.agentTeams
+            : { available: false, error: '后端没有返回智能体团队协作能力（插件版本旧？）' })
         } catch (e) {
           setError('读不到项目列表：' + String((e && e.message) ? e.message : e))
           setProjects([])
+          setTeamCap(null)
         } finally {
           setLoading(false)
         }
@@ -790,7 +805,12 @@ window.__ModuleLoader__.load({
           const response = await fetch(PROJECT_CHAT, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ project, mode, resume: !!resume }),
+            body: JSON.stringify({
+              project,
+              mode,
+              resume: !!resume,
+              agentTeams: Boolean(team && teamCap && teamCap.available),
+            }),
           })
           const body = await response.json().catch(() => null)
           if (!response.ok || !body || body.ok !== true) {
@@ -816,6 +836,7 @@ window.__ModuleLoader__.load({
       const panelStyle = footer && anchor
         ? { position: 'fixed', left: anchor.left + 'px', bottom: anchor.bottom + 'px', width: anchor.width + 'px' }
         : undefined
+      const teamAvailable = Boolean(teamCap && teamCap.available)
       // 侧栏收成 56px 窄轨（wide=false）时只放一个 16px 气泡图标，靠 title / aria-label 说清是什么。
       const chatIcon = h('svg', {
         width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true',
@@ -841,6 +862,30 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'fcp-close', 'aria-label': '关闭', onClick: () => setOpen(false) }, '×'),
           ),
           h('div', { className: 'fcp-hint' }, '聊项目只聊不写卡；规划用方寸本轮走到位的问答任务书，未走通先说明差哪步。'),
+          h('label', {
+            className: 'fcp-team' + (teamAvailable ? '' : ' fcp-team-off'),
+            title: teamAvailable
+              ? 'DSH 智能体团队协作：给本会话的子代理树加共享任务板与团队提示词'
+              : ((teamCap && teamCap.error) || '正在确认宿主是否支持智能体团队协作…'),
+          },
+            h('input', {
+              type: 'checkbox',
+              checked: teamAvailable && team,
+              disabled: !teamAvailable || loading || !!busyKey,
+              onChange: (e) => {
+                const next = !!e.target.checked
+                setTeam(next)
+                writeLS(LS.team, next ? '1' : '0')
+              },
+            }),
+            h('span', { className: 'fcp-team-text' },
+              '开启智能体团队协作（本会话）',
+              h('span', { className: 'fcp-team-sub' },
+                teamAvailable
+                  ? 'Agent Teams：给本会话的子代理树加共享任务板与协作提示词；新开和续开都按这个勾选写入。'
+                  : ((teamCap && teamCap.error) || '正在确认宿主是否支持智能体团队协作…')),
+            ),
+          ),
           notice ? h('div', { className: 'fcp-note' }, notice) : null,
           error ? h('div', { className: 'fcp-error', role: 'alert' }, error) : null,
           loading ? h('div', { className: 'fcp-note' }, '正在读登记项目…') : null,

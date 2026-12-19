@@ -1,5 +1,15 @@
 # 变更记录
 
+## 未发布（2026-12-19）· DSH 聊项目面板可选开启智能体团队协作（Agent Teams）
+
+**新**（配套问卷 `1219-dsh-agent-team` S1 改答；S2 保持 A）：
+- DSH 的“聊项目”面板（composer 工具行 + 侧栏底部）新增复选框“开启智能体团队协作（本会话）”：默认关，记住上次选择（localStorage `fc-project-chat:agent-team`）；宿主能力不可用 / 未确认时禁用并说明原因。
+- `POST /fangcun/api/project-chat` 接收 `agentTeams`（布尔值，非法 400）；新开 / 续开会话在先 `agent.followup` 前用宿主可选服务 `agentTeams.setEnabled(agent, want)` 落 `team/mode`（`isEnabled` 一致时不重复写）；宿主没有该服务且用户要开 → 明说失败、不建会话、不投递。
+- `GET /fangcun/api/project-chat` 与 `/fangcun/health.json` 新增 `agentTeams: { available, error }` 能力现状。
+- 不改方寸桌面设置页、不改 DSH 安装 / 安装包、不改 `/fangcun-chat` / `/fangcun-plan` 默认行为、不给派单会话自动开 Team。
+- 测试：`test/plugin.test.mjs` ⑳（先于 followup / 续开切换 / 不重复写 / 规划同路 / 缺服务拒绝）与 `test/client.test.mjs` ⑧（真渲染 checkbox、能力可用才可勾、POST 带选择、localStorage 记住）→ `npm test` **272 / 0**。
+- 真机说明：按用户 2026-12-18 口径，本轮**不重载 / 不重启 DSH**；离线预览用真实 React + 当前 client.js / 假后端出图，已目检（`docs/ui-previews/dsh-fangcun-team-toggle/`）。DSH 运行中的宿主仍需下次正常启动 / 重载后才加载本改动。
+
 ## 未发布（2026-12-18）· 规划控制面 v0.2 第二刀 A-2
 
 **新**（配套方寸 A-1，commit `047d7b5`）：

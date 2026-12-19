@@ -336,3 +336,96 @@ test('⑦ 聊项目按钮：真渲染出按钮（不是只有命令），且调�
   assert.match(String(railBtn.props.title || ''), /聊项目/)
   assert.equal(typeof railBtn.props.onClick, 'function')
 })
+
+test('⑧ 聊项目面板的 Agent Teams 复选框：能力可用才可勾、把选择写进 POST', () => {
+  assert.match(src, /开启智能体团队协作/)
+  assert.match(src, /agentTeams:\s*Boolean\(team && teamCap && teamCap\.available\)/, 'POST 必须带上用户的勾选')
+  assert.match(src, /disabled:\s*!teamAvailable/, '宿主能力不可用时复选框必须禁用')
+  assert.match(src, /fc-project-chat:agent-team/, '选择要能记住')
+
+  let def = null
+  const storage = new Map([['fc-project-chat:agent-team', '1']])
+  const fakeWindow = {
+    __ModuleLoader__: { load(d) { def = d } },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    open() {},
+  }
+  new Function('window', 'fetch', src)(fakeWindow, async () => ({ ok: true, json: async () => ({ ok: true }) }))
+
+  let hook = 0
+  const renderWithOpen = (teamCap) => {
+    hook = 0
+    const treeReact = {
+      createElement(type, props, ...children) {
+        return { type, props: props || {}, children: children.flat() }
+      },
+      useState(initial) {
+        const i = hook++
+        if (i === 0) return [true, () => {}]                       // open=true（面板展开）
+        if (i === 8) return [teamCap, () => {}]                    // teamCap
+        return [initial, () => {}]
+      },
+      useEffect() {},
+      useRef(v) { return { current: v } },
+    }
+    const mod = def.factory(() => treeReact)
+    const registered = []
+    mod.apply({
+      get: (name) => (name === 'slots' ? {
+        inject(_name, fn) { fn() },
+        register(options, component) { registered.push({ options, component }); return () => {} },
+      } : undefined),
+    })
+    const seat = registered.find((r) => r.options.name === 'conversation.input.left')
+    return seat.component()
+  }
+  const walk = (node, out) => {
+    if (node == null) return out
+    if (Array.isArray(node)) { node.forEach((n) => walk(n, out)); return out }
+    if (typeof node !== 'object') return out
+    out.push(node)
+    if (Array.isArray(node.children)) node.children.forEach((n) => walk(n, out))
+    return out
+  }
+  const findCheckbox = (tree) => walk(tree, []).find(
+    (n) => n.type === 'input' && n.props && n.props.type === 'checkbox',
+  )
+  const allText = (tree) => {
+    const out = []
+    const collect = (node) => {
+      if (node == null) return
+      if (typeof node === 'string') { out.push(node); return }
+      if (Array.isArray(node)) { node.forEach(collect); return }
+      if (Array.isArray(node.children)) node.children.forEach(collect)
+    }
+    collect(tree)
+    return out.join('|')
+  }
+
+  // 宿主能力可用：能勾、默认已记住上次选择（localStorage = 1）
+  const openTree = renderWithOpen({ available: true, error: '' })
+  const box = findCheckbox(openTree)
+  assert.ok(box, '展开面板要看得见真正的 checkbox')
+  assert.equal(box.props.checked, true, '记住的选择要回显')
+  assert.equal(box.props.disabled, false, '宿主支持时开关必须可点')
+  assert.match(allText(openTree), /开启智能体团队协作（本会话）/, '开关要有明确的文字标签')
+  box.props.onChange({ target: { checked: false } })
+  assert.equal(storage.get('fc-project-chat:agent-team'), '0', '取消勾选要落 localStorage')
+
+  // 宿主能力不可用：禁用，不能假装能开，还要把原因说出来
+  const disabledTree = renderWithOpen({ available: false, error: '宿主没有 agentTeams 服务（这版 DSH 没带智能体团队协作）' })
+  const disabledBox = findCheckbox(disabledTree)
+  assert.ok(disabledBox)
+  assert.equal(disabledBox.props.disabled, true, '能力不可用时复选框必须禁用')
+  assert.match(allText(disabledTree), /宿主没有 agentTeams 服务/, '不能只禁用不说话')
+
+  // 还没确认（teamCap=null）：同样禁用，并说“正在确认”而不是假装可用
+  const loadingTree = renderWithOpen(null)
+  const loadingBox = findCheckbox(loadingTree)
+  assert.equal(loadingBox.props.disabled, true)
+  assert.match(allText(loadingTree), /正在确认宿主是否支持智能体团队协作/, '未确认状态要有说明')
+})

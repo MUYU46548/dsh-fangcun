@@ -1208,3 +1208,183 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     fs.rmSync(tmp, { recursive: true, force: true })
   }
 })
+
+// ── ⑳ Agent Teams：DSH“聊项目”面板的可选开关（2026-12-19 · 问卷 1219-dsh-agent-team S1）──
+//
+// 用户改答：不改方寸设置页，直接在 DSH 调方寸任务时按需选开“智能体团队协作”。
+// 这里钉的是硬边界：
+//   ① 新开 / 续开会话时，`agentTeams: true/false` 必须在 `followup` **之前**落好
+//      （与权限档同一原则：先设模式，再开跑）；已一致就不重复写。
+//   ② 宿主没有 `agentTeams` 服务却要开 → 明说失败、不投递、不建会话（不许假装成功）。
+//   ③ 能力现状要能从 GET /fangcun/api/project-chat 与 health 读出来。
+test('⑳ 项目会话可按需开启 DSH Agent Teams：先于 followup、能力缺失明说失败', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-agent-team-'))
+  const repo = path.join(tmp, 'repo')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.writeFileSync(path.join(tmp, 'registry.yaml'), '- id: demo\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n', 'utf8')
+  const created = []
+  const resumed = []
+  const followups = []
+  const liveAgents = new Map()
+  const teamState = new Map()
+  const events = []
+  let teamSupported = true
+  try {
+    const teamSvc = {
+      isEnabled: (agent) => teamState.get(agent) === true,
+      setEnabled: async (agent, enabled) => {
+        if (!teamSupported) throw new Error('TEAM_DISABLED')
+        events.push(['team', agent.id, enabled])
+        teamState.set(agent, enabled)
+      },
+    }
+    const makeAgent = (id, meta) => {
+      const agent = {
+        id,
+        session: { id, meta },
+        followup: (m) => {
+          events.push(['followup', id])
+          followups.push(m)
+        },
+      }
+      teamState.set(agent, false)
+      liveAgents.set(id, agent)
+      return agent
+    }
+    const fakeRoot = {
+      effect(fn) { fn() },
+      on() { return () => {} },
+      inject(list, cb) {
+        if (list.includes('commands')) {
+          cb({ commands: { register: () => () => {} }, effect: (fn) => { fn() } })
+          return
+        }
+        if (list.includes('webServer')) {
+          cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+          return
+        }
+        cb({ effect: (fn) => { fn() } })
+      },
+      get(name) {
+        if (name === 'agents') {
+          return {
+            create: async (opts) => {
+              created.push(opts)
+              return { agent: makeAgent(opts.sessionId, opts.meta) }
+            },
+            get: (id) => liveAgents.get(id),
+            resume: async (opts) => {
+              resumed.push(opts)
+              return { agent: makeAgent(opts.resumeSessionId) }
+            },
+          }
+        }
+        if (name === 'agentTeams') return teamSupported ? teamSvc : undefined
+        if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+        if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+        if (name === 'sessionTitle') return { rename: () => {} }
+        if (name === 'workspaceRegistry') return { resolveByPath: async () => ({ attachSession: async () => {} }) }
+        if (name === 'sessions') return { flush: async () => {} }
+        if (name === 'tools') return { register: () => () => {} }
+        if (name === 'systemPrompt') return { section: () => () => {}, context: () => () => {} }
+        return undefined
+      },
+      logger: { warn() {} },
+    }
+    mod.default.apply(fakeRoot, { dataDir: tmp })
+    assert.equal(mod.collectHealth().agentTeams.available, true, 'health 要能读出宿主 Agent Teams 可用')
+
+    const route = mod.ROUTES.find((r) => r.path === '/fangcun/api/project-chat')
+    const call = async (req) => {
+      let body = ''
+      const res = { statusCode: 0, setHeader() {}, end(s) { body = String(s) } }
+      await route.handler(req, res)
+      return { status: res.statusCode, json: body ? JSON.parse(body) : null }
+    }
+    const getReq = (extra = {}) => ({
+      method: 'GET', socket: { remoteAddress: '127.0.0.1' }, headers: {}, ...extra,
+    })
+    const postReq = (body, headers = {}) => ({
+      method: 'POST',
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { host: '127.0.0.1:51868', 'content-type': 'application/json', ...headers },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+    })
+
+    // GET 要把能力现状带给界面（界面据此决定复选框能不能勾）
+    let r = await call(getReq())
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.agentTeams.available, true, 'GET 要报 agentTeams 可用')
+    assert.equal(r.json.agentTeams.error, '')
+
+    // 新开聊项目 + 勾选：team 必须在 followup 之前
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: false, agentTeams: true }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.ok, true)
+    assert.equal(r.json.agentTeams.available, true)
+    const chatId = r.json.sessionId
+    assert.equal(created.length, 1)
+    assert.deepEqual(
+      events.filter((e) => e[1] === chatId),
+      [['team', chatId, true], ['followup', chatId]],
+      '必须先落 team/mode，再投第一条消息',
+    )
+    assert.equal(teamState.get(liveAgents.get(chatId)), true)
+
+    // 续开 + 取消勾选：模式真的变了才写 setEnabled(false)
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: true, agentTeams: false }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(teamState.get(liveAgents.get(chatId)), false, '续开时取消勾选要真的关闭 Team')
+    assert.deepEqual(
+      events.filter((e) => e[1] === chatId).slice(-2),
+      [['team', chatId, false], ['followup', chatId]],
+      '续开也要先改模式再投递',
+    )
+    const teamEventsBefore = events.filter((e) => e[0] === 'team').length
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: true, agentTeams: false }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(events.filter((e) => e[0] === 'team').length, teamEventsBefore, '模式一致时不重复写 team/mode')
+
+    // 参数守卫：agentTeams 只能是布尔值
+    r = await call(postReq({ project: 'demo', mode: 'chat', agentTeams: 'yes' }))
+    assert.equal(r.status, 400)
+    assert.match(r.json.error, /布尔值/)
+    assert.equal(created.length, 1, '参数不合法不许建会话')
+
+    // 规划会话同一条路：也按复选框落 Team，再投规划回合消息
+    await withPlanningPipe({}, async (fakePlanning) => {
+      r = await call(postReq({ project: 'demo', mode: 'plan', resume: false, agentTeams: true }))
+      assert.equal(r.status, 200, JSON.stringify(r.json))
+      assert.match(r.json.title, /规划 · demo/)
+      const planId = r.json.sessionId
+      assert.equal(created.length, 2)
+      assert.deepEqual(
+        events.filter((e) => e[1] === planId),
+        [['team', planId, true], ['followup', planId]],
+      )
+      assert.match(followups[followups.length - 1].content[0].text, /方寸规划回合/)
+      assert.ok(fakePlanning.calls.some((c) => c.name === 'planning_round_open' && c.args.project === 'demo'))
+    })
+
+    // 宿主没有 agentTeams 服务，且用户要开：明说失败，不建会话、不投递
+    teamSupported = false
+    r = await call(getReq())
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.agentTeams.available, false, '服务缺失要如实报不可用')
+    assert.match(r.json.agentTeams.error, /agentTeams/)
+    assert.equal(mod.collectHealth().agentTeams.available, false, 'health 同样要报不可用')
+    const createdBefore = created.length
+    const followupsBefore = followups.length
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: false, agentTeams: true }))
+    assert.equal(r.status, 400)
+    assert.match(r.json.error, /agentTeams|智能体团队协作/)
+    assert.equal(created.length, createdBefore, '服务缺失时不许建空会话')
+    assert.equal(followups.length, followupsBefore, '服务缺失时不许投递')
+    r = await call(postReq({ project: 'demo', mode: 'chat', resume: true, agentTeams: true }))
+    assert.equal(r.status, 400)
+    assert.match(r.json.error, /agentTeams/)
+    assert.equal(followups.length, followupsBefore, '续开时服务缺失也不许投递')
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
