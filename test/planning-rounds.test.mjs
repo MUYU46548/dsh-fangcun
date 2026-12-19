@@ -18,9 +18,11 @@ import {
   PLANNING_USER_MCP,
   bindPlanningSession,
   buildPlanningRoundPrompt,
+  callPlanningExport,
   callPlanningUserAction,
   planningBindingsPath,
   planningBindingOf,
+  planningExportText,
   planningGateDecision,
   planningRoundOf,
   planningSubmitText,
@@ -388,6 +390,13 @@ test('⑨ 用户动作口：模型不能直接调；helper 转发 answer / edit 
     assert.equal(decision.kind, 'deny', name + ' 必须被模型前闸拒绝')
     assert.equal(decision.info.code, 'planning-control-internal')
   }
+  const exportDenied = planningGateDecision({
+    tool: 'mcp__fangcun__planning_export',
+    binding: { sessionId: 's-plan', project: 'demo' },
+    state: makeState(roundOf()),
+  })
+  assert.equal(exportDenied.kind, 'deny', 'planning_export 也必须被模型前闸拒绝')
+  assert.equal(exportDenied.info.code, 'planning-control-internal')
 
   const calls = []
   const callTool = async (name, args) => {
@@ -433,4 +442,19 @@ test('⑨ 用户动作口：模型不能直接调；helper 转发 answer / edit 
   })
   assert.match(confirmText, /fangcun-plan-confirm/)
   assert.match(confirmText, /不要替用户确认/)
+
+  const exportCalls = []
+  const exportResult = await callPlanningExport(async (name, args) => {
+    exportCalls.push({ name, args })
+    return wrap({ ok: true, errors: [], taskIds: ['t-1', 't-2'], rowIds: ['s-1', 's-2'], existed: false })
+  }, 'demo')
+  assert.equal(exportResult.ok, true)
+  assert.deepEqual(exportCalls[0], { name: 'planning_export', args: { project: 'demo' } })
+  assert.match(planningExportText(exportResult), /方寸已导出施工任务卡：t-1, t-2/)
+  const exportDeniedText = planningExportText({ ok: false, errors: ['还没确认'] })
+  assert.equal(exportDeniedText, '方寸导出失败：还没确认')
+  const actionExportText = planningUserActionText({
+    ok: true, errors: [], nextAction: 'export', session: { brief: { revision: 2, rows: [] } },
+  }, 'confirm')
+  assert.match(actionExportText, /fangcun-plan-export/)
 })

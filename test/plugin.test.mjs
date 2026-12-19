@@ -98,6 +98,15 @@ async function withPlanningPipe(reply, fn) {
             const taskBook = (current && current.taskBook) || '方寸同源规划任务书（fixture）\n<!-- fc-plan v1\nmode: artifact\n-->\n先无条件刷新现状包\n写 task-data/规划/demo.md\n## 交付物切片\n## 风险与依赖\n不要替用户批准规划'
             result = { content: [{ type: 'text', text: JSON.stringify({ ok: true, project: args.project, taskBook, approvedDeck: 'deck-test' }) }] }
           }
+        } else if (name === 'planning_user_confirm' || name === 'planning_user_answer' || name === 'planning_user_resume' || name === 'planning_user_edit') {
+          const map = (current && current.userResults) || {}
+          const value = map[name] || { ok: false, errors: ['fixture 没有配置 ' + name] }
+          result = { content: [{ type: 'text', text: JSON.stringify(value) }] }
+        } else if (name === 'planning_export') {
+          const value = current && current.exportResult
+          result = value
+            ? { content: [{ type: 'text', text: JSON.stringify(value) }] }
+            : { content: [{ type: 'text', text: JSON.stringify({ ok: false, errors: ['fixture 没有配置 planning_export'] }) }] }
         } else {
           result = { content: [{ type: 'text', text: 'Unknown tool: ' + name }], isError: true }
         }
@@ -261,7 +270,7 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.equal(registered.length, mod.ROUTES.length)
   assert.equal(registered[0].path, '/fangcun/health.json')
   // 2026-12-16（D-549）：DSH 内聊项目 / 开始项目规划命令 —— 只把一条用户消息交给当前会话的 agent。
-  assert.equal(commandDefs.length, 7)
+  assert.equal(commandDefs.length, 8)
   assert.equal(commandDefs[0].name, 'fangcun-chat')
   assert.equal(commandDefs[1].name, 'fangcun-plan')
   assert.equal(commandDefs[2].name, 'fangcun-save')
@@ -269,6 +278,7 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-confirm'))
   assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-resume'))
   assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-edit'))
+  assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-export'))
   const chatCommand = commandDefs.find((d) => d.name === 'fangcun-chat')
   const planCommand = commandDefs.find((d) => d.name === 'fangcun-plan')
   const saveCommand = commandDefs.find((d) => d.name === 'fangcun-save')
@@ -339,6 +349,35 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.match(saveFollowups[0].content[0].text, /先把入口收成一条/)
   assert.equal((await saveCommand.handler({ rawInput: 'demo' })).kind, 'error')
   assert.equal((await saveCommand.handler({ agent: {}, rawInput: 'demo 结论' })).kind, 'error')
+
+  // 确认命令（2026-12-19）：确认成功后若 nextAction=export，自动调 planning_export 并回报卡号。
+  await withPlanningPipe({
+    userResults: {
+      planning_user_confirm: {
+        ok: true, errors: [], nextAction: 'export',
+        session: { project: 'demo', state: 'committed', brief: { revision: 2, rows: [] } },
+      },
+    },
+    exportResult: {
+      ok: true, errors: [], taskIds: ['task-a', 'task-b'], rowIds: ['s-1', 's-2'], existed: false,
+    },
+  }, async (fake) => {
+    const confirmCommand = commandDefs.find((d) => d.name === 'fangcun-plan-confirm')
+    const exportCommand = commandDefs.find((d) => d.name === 'fangcun-plan-export')
+    assert.ok(confirmCommand && exportCommand)
+    const confirmReply = await confirmCommand.handler({ rawInput: 'demo' })
+    assert.equal(confirmReply.kind, 'success', JSON.stringify(confirmReply))
+    assert.match(confirmReply.text, /已确认/)
+    assert.match(confirmReply.text, /task-a/)
+    assert.ok(fake.calls.some((c) => c.name === 'planning_user_confirm' && c.args.project === 'demo'),
+      '确认必须走方寸 MCP 用户动作口')
+    assert.ok(fake.calls.some((c) => c.name === 'planning_export' && c.args.project === 'demo'),
+      '确认后自动调方寸导出器')
+    const exportReply = await exportCommand.handler({ rawInput: 'demo' })
+    assert.equal(exportReply.kind, 'success', JSON.stringify(exportReply))
+    assert.match(exportReply.text, /task-a/)
+    assert.equal((await exportCommand.handler({ rawInput: '' })).kind, 'error')
+  })
 })
 
 /**
@@ -917,7 +956,7 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
       },
     }
     mod.default.apply(fakeRoot, { dataDir: tmp })
-    assert.equal(commands.length, 7, '必须注册 chat / plan / save / plan-answer / plan-confirm / plan-resume / plan-edit 命令')
+    assert.equal(commands.length, 8, '必须注册 chat / plan / save / plan-answer / plan-confirm / plan-resume / plan-edit / plan-export 命令')
     const chatCommand = commands.find((d) => d.name === 'fangcun-chat')
     const planCommand = commands.find((d) => d.name === 'fangcun-plan')
     assert.ok(chatCommand && planCommand, '聊天与规划命令都要注册')

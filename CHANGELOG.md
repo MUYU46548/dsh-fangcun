@@ -1,5 +1,12 @@
 # 变更记录
 
+## 未发布（2026-12-19）· 规划导出版（commit → 施工任务卡）
+
+- 方寸主仓：`PlanningSession` 增加可选 `lastExport` 台账（`PlanningExportRecord`）；`planningSessions.ts` 新增 `exportPlanningControlSession` —— 只在用户确认后、无待处理回执、下一步为 `export` 时，把 `kind=slice` 的行用既有 `createTask` 逐个建成施工任务卡（标题 `施工：<切片>`、正文带 `[规划会话:<项目>]` / `[规划行:<行id>]` / 证据口 / 依赖），并落 `lastExport`；重复导出幂等返回同一批卡，不重复建卡；无 slice 拒绝导出空结果；`mcp/tools.ts` 新增内部写口 `planning_export`。新增 `scripts/test/e2e-planning-export.cjs` **11 / 11**。
+- dsh-fangcun：`planning_export` 加入 `PLANNING_INTERNAL_TOOLS`（模型不能直接调）；`/fangcun-plan-confirm` 确认成功且下一步为 `export` 时自动调导出并把卡号回报；新增 `/fangcun-plan-export <项目id>` 重试命令；`planningExportText` / `planningUserActionText` 写清下一步；命令注册断言 8 条、`test/planning-rounds.test.mjs` ⑨ 覆盖导出 deny / 转发 / 文本。
+- 测试：`cd desktop && npm run build` 退出 0；`e2e-planning-export` 11/11、`e2e-planning-evidence` 27/27、session-control 35/35、control 55/55、gates 43/43、check-planning-one-implementation 16/0、check-planning-product-acceptance 9/0；dsh-fangcun `npm test` **274 / 0**。
+- 注：本轮没有重载 / 重启 DSH；运行中宿主真机验证后置。delivery 回执 ingest 仍留另卡。
+
 ## 未发布（2026-12-19）· 规划证据口真核验 + DSH 提示对齐
 
 - 方寸主仓新增 `desktop/src/main/data/planningEvidence.ts`：`verifyPlanningEvidenceKey` 逐条核 file（存在 / 行 / sha256）、card、decision（有效）、question / lock、quote / user、commit（真 git 对象）、run（回执）、criteria（file / str / num 可核；cmd 明说不在控制面同步执行）；`collectPlanningKnownEvidence` 只把核到的 key 放进 knownEvidence。
