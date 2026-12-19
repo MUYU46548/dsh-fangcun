@@ -1,5 +1,13 @@
 # 变更记录
 
+## 未发布（2026-12-19）· 规划证据口真核验 + DSH 提示对齐
+
+- 方寸主仓新增 `desktop/src/main/data/planningEvidence.ts`：`verifyPlanningEvidenceKey` 逐条核 file（存在 / 行 / sha256）、card、decision（有效）、question / lock、quote / user、commit（真 git 对象）、run（回执）、criteria（file / str / num 可核；cmd 明说不在控制面同步执行）；`collectPlanningKnownEvidence` 只把核到的 key 放进 knownEvidence。
+- `planningSessions.ts` 每次算 nextAction / 过门时生成证据上下文（`evaluatePlanningBrief` / `confirm` / `submit` / `open` / 用户动作），调用方显式给的 knownEvidence 与自动核到的并集；核不到的证据使行标红并阻断确认。
+- `dsh-fangcun` `buildPlanningRoundPrompt` 的证据口提示改成方寸真能核的 `file:…` / `card:…` / `decision:…` / `quote:…` / `commit:…` / `run:…` / `criteria:…`，不再提示无数据源的 `user:用户消息id` 写法。
+- 测试：新增 `scripts/test/e2e-planning-evidence.cjs` **27 / 27**；`e2e-planning-session-control` 35/35、`e2e-planning-control` 55/55、`e2e-planning-gates` 43/43；dsh-fangcun `npm test` **274 / 0**。
+- 注：运行中的 DSH host 半本轮未重载；真机宿主验证后置。
+
 ## 未发布（2026-12-19）· 规划控制面用户动作口
 
 - 方寸主仓：`planningSessions.ts` 新增 `answerPlanningWant` / `editPlanningBriefRow` / `confirmPlanningControlSession` / `resumePlanningControlSession`（读会话 → 调状态机 → 仅接受时落盘）；`mcp/tools.ts` 新增 USER ACTION 口 `planning_user_answer` / `planning_user_edit` / `planning_user_confirm` / `planning_user_resume`。`e2e-planning-session-control.cjs` **35 / 35**（回答转 await_confirm、确认写 commit、重复确认被拒、用户改行不吃新证据、两轮失败进 blocked 后可恢复）。

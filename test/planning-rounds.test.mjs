@@ -285,6 +285,8 @@ test('⑦ 回合启动消息：方寸状态带进 prompt，工具与提交规则
   assert.match(fresh, /fangcun_plan_submit/)
   assert.match(fresh, /用户这轮关注：先问清最小成品/)
   assert.match(fresh, /只回答一个 want 时给 id、answer 和 evidence/)
+  assert.match(fresh, /quote:<用户原话片段>/, '证据口提示必须写方寸真能核的 quote: / card: / decision: 等')
+  assert.match(fresh, /#sha256=<hex>/)
   assert.doesNotMatch(fresh, /planning_taskbook/)
 
   const continued = buildPlanningRoundPrompt(state, { focus: '继续', continued: true })
