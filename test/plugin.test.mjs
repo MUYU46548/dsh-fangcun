@@ -261,10 +261,14 @@ test('⑥ apply 等 webServer 就绪后注册路由；无对象级 inject', asyn
   assert.equal(registered.length, mod.ROUTES.length)
   assert.equal(registered[0].path, '/fangcun/health.json')
   // 2026-12-16（D-549）：DSH 内聊项目 / 开始项目规划命令 —— 只把一条用户消息交给当前会话的 agent。
-  assert.equal(commandDefs.length, 3)
+  assert.equal(commandDefs.length, 7)
   assert.equal(commandDefs[0].name, 'fangcun-chat')
   assert.equal(commandDefs[1].name, 'fangcun-plan')
   assert.equal(commandDefs[2].name, 'fangcun-save')
+  assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-answer'))
+  assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-confirm'))
+  assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-resume'))
+  assert.ok(commandDefs.some((d) => d.name === 'fangcun-plan-edit'))
   const chatCommand = commandDefs.find((d) => d.name === 'fangcun-chat')
   const planCommand = commandDefs.find((d) => d.name === 'fangcun-plan')
   const saveCommand = commandDefs.find((d) => d.name === 'fangcun-save')
@@ -913,7 +917,7 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
       },
     }
     mod.default.apply(fakeRoot, { dataDir: tmp })
-    assert.equal(commands.length, 3, '必须注册 fangcun-chat / fangcun-plan / fangcun-save 命令')
+    assert.equal(commands.length, 7, '必须注册 chat / plan / save / plan-answer / plan-confirm / plan-resume / plan-edit 命令')
     const chatCommand = commands.find((d) => d.name === 'fangcun-chat')
     const planCommand = commands.find((d) => d.name === 'fangcun-plan')
     assert.ok(chatCommand && planCommand, '聊天与规划命令都要注册')

@@ -15,12 +15,16 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  PLANNING_USER_MCP,
   bindPlanningSession,
   buildPlanningRoundPrompt,
+  callPlanningUserAction,
   planningBindingsPath,
   planningBindingOf,
   planningGateDecision,
   planningRoundOf,
+  planningSubmitText,
+  planningUserActionText,
   readPlanningBindings,
   sessionIdOfAgent,
 } from '../lib/planningRounds.js'
@@ -370,4 +374,61 @@ test('⑧ pack / gate / delivery：各自协议、状态文本与 MCP 字段转�
   assert.deepEqual(submit.args.learned_candidates, [{ text: '现状包先摆再写简报', evidence: ['file:README.md#L1'] }])
   assert.deepEqual(submit.args.review_gaps, ['漏了回执附件', '没检查证据时间'])
   assert.equal('learnedCandidates' in submit.args, false)
+})
+
+test('⑨ 用户动作口：模型不能直接调；helper 转发 answer / edit / confirm / resume 并给下一步提示', async () => {
+  for (const name of Object.values(PLANNING_USER_MCP)) {
+    const decision = planningGateDecision({
+      tool: 'mcp__fangcun__' + name,
+      binding: { sessionId: 's-plan', project: 'demo' },
+      state: makeState(roundOf()),
+    })
+    assert.equal(decision.kind, 'deny', name + ' 必须被模型前闸拒绝')
+    assert.equal(decision.info.code, 'planning-control-internal')
+  }
+
+  const calls = []
+  const callTool = async (name, args) => {
+    calls.push({ name, args })
+    return wrap({ ok: true, errors: [], nextAction: 'await_confirm', session: { brief: { revision: 4, rows: [] } } })
+  }
+  const answered = await callPlanningUserAction(callTool, 'answer', 'demo', { row_id: 'w-1', answer: '先做界面' })
+  assert.equal(answered.ok, true)
+  assert.deepEqual(calls[0], {
+    name: 'planning_user_answer',
+    args: { project: 'demo', row_id: 'w-1', answer: '先做界面' },
+  })
+  const text = planningUserActionText(answered, 'answer')
+  assert.match(text, /方寸已接受用户动作：回答待答想要/)
+  assert.match(text, /下一动作：await_confirm/)
+  assert.match(text, /fangcun-plan-confirm/)
+
+  const unknownAction = await callPlanningUserAction(callTool, 'nope', 'demo')
+  assert.equal(unknownAction.ok, false)
+  const badProject = await callPlanningUserAction(callTool, 'answer', '', {})
+  assert.equal(badProject.ok, false)
+  const denied = await callPlanningUserAction(async () => wrap({ ok: false, errors: ['没有会话'] }), 'confirm', 'demo')
+  assert.equal(denied.ok, false)
+  assert.match(planningUserActionText(denied, 'confirm'), /方寸用户动作被拒或不可用：没有会话/)
+
+  const edit = await callPlanningUserAction(async (name, args) => {
+    calls.push({ name, args })
+    return wrap({ ok: true, errors: [], nextAction: 'plan_round', session: { brief: { revision: 2, rows: [] } } })
+  }, 'edit', 'demo', { op: { id: 'f-1', text: '改' } })
+  assert.equal(edit.ok, true)
+  assert.equal(calls[calls.length - 1].name, 'planning_user_edit')
+  assert.deepEqual(calls[calls.length - 1].args, { project: 'demo', op: { id: 'f-1', text: '改' } })
+
+  const askText = planningSubmitText({
+    ok: true, accepted: true, nextAction: 'ask_user',
+    selectedQuestion: { rowId: 'w-1', question: '先做哪个？' },
+    session: { brief: { revision: 2 } },
+  })
+  assert.match(askText, /fangcun-plan-answer/)
+  assert.match(askText, /不要替用户回答/)
+  const confirmText = planningSubmitText({
+    ok: true, accepted: true, nextAction: 'await_confirm', session: { brief: { revision: 2 } },
+  })
+  assert.match(confirmText, /fangcun-plan-confirm/)
+  assert.match(confirmText, /不要替用户确认/)
 })

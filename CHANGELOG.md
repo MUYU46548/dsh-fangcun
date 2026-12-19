@@ -1,5 +1,12 @@
 # 变更记录
 
+## 未发布（2026-12-19）· 规划控制面用户动作口
+
+- 方寸主仓：`planningSessions.ts` 新增 `answerPlanningWant` / `editPlanningBriefRow` / `confirmPlanningControlSession` / `resumePlanningControlSession`（读会话 → 调状态机 → 仅接受时落盘）；`mcp/tools.ts` 新增 USER ACTION 口 `planning_user_answer` / `planning_user_edit` / `planning_user_confirm` / `planning_user_resume`。`e2e-planning-session-control.cjs` **35 / 35**（回答转 await_confirm、确认写 commit、重复确认被拒、用户改行不吃新证据、两轮失败进 blocked 后可恢复）。
+- dsh-fangcun：`lib/planningRounds.js` 把四个用户动作口列入 `PLANNING_INTERNAL_TOOLS`（模型不能直接调），新增 `callPlanningUserAction` / `planningUserActionText`；`lib/index.js` 新增 `/fangcun-plan-answer <项目id> <原话>`、`/fangcun-plan-confirm <项目id>`、`/fangcun-plan-resume <项目id>`、`/fangcun-plan-edit <项目id> <行id> <新文本>` 四条命令；answer / resume 成功后若下一步可开回合，自动开回合并投回当前会话；`planningSubmitText` 对 `ask_user` / `await_confirm` 写明下一步入口，不替用户回答或确认。`lib/chat.js` 加改行输入解析。
+- 测试：`npm test` **274 / 0**（`planning-rounds.test.mjs` ⑨ + 命令注册断言更新到 7 条）。
+- 注：本轮仍按 2026-12-18 口径没有重载 / 重启 DSH；运行中的宿主是旧 host 半，真机命令/回合验证后置。
+
 ## 未发布（2026-12-19）· 规划回合：pack / gate / delivery 提交转发
 
 - `lib/planningRounds.js`：`fangcun_plan_submit` / MCP 提交转发补上 `gate_answers`、`learned_candidates`、`review_gaps`（camelCase 入参，snake_case 发给方寸）；`planningStateText` 展示开放门禁题（id / node / row / question / expected）和待处理回执摘要；`buildPlanningRoundPrompt` 按 `pack` / `gate` / `delivery` 回合给出各自协议，pack 回合给出带绝对路径的现状包刷新命令；`planningTurnStopText` 按回合类型提示提交什么。
