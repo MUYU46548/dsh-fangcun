@@ -330,6 +330,26 @@ test('⑫b2 fc-plan control 标记：方寸控制台按钮的“开始/继续”
   assert.equal(bad.focus, '', '坏 focus 必须丢弃')
 })
 
+test('⑫b2b fc-plan chat 标记：方寸「让 DSH 做规划」按钮 —— mode=chat，focus 是用户想先问的那句话', () => {
+  const body = [
+    '<!-- fc-plan v1',
+    'mode: chat',
+    'focus: 这个项目现在最该先做什么？',
+    '-->',
+  ].join('\n')
+  const m = parsePlanMarker(body)
+  assert.equal(m.present, true)
+  assert.equal(m.mode, 'chat')
+  assert.equal(m.focus, '这个项目现在最该先做什么？')
+  assert.ok(!m.body.includes('fc-plan'))
+  const empty = parsePlanMarker('<!-- fc-plan v1\nmode: chat\n-->')
+  assert.equal(empty.mode, 'chat')
+  assert.equal(empty.focus, '', '没带问题就留空，不编一句')
+  const bad = parsePlanMarker('<!-- fc-plan v1\nmode: chat\nfocus: a --> b\n-->\n正文')
+  assert.equal(bad.mode, 'chat', '坏 focus 不清掉 mode：仍开规划对话')
+  assert.equal(bad.focus, '', '坏 focus 必须丢弃')
+})
+
 test('⑫b3 listControlDispatches：只认 control-*.md，且最新在前；目录不存在不报错', () => {
   assert.deepEqual(listControlDispatches(''), [])
   const dir = tmpData()

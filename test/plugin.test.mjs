@@ -1491,6 +1491,144 @@ test('⑲b 规划控制台按钮链路：control-*.md 与 fc-plan mode:control �
   }
 })
 
+// ── ⑲c 「让 DSH 做规划」按钮：mode: chat 开规划对话会话，不开回合、不碰控制面 ──
+test('⑲c fc-plan mode:chat：开规划对话会话，读项目上下文；不开规划回合、不写旧任务书', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-plan-chat-'))
+  const dataDir = path.join(home, 'fangcun')
+  const repo = path.join(home, 'repo')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.mkdirSync(dataDir, { recursive: true })
+  fs.writeFileSync(path.join(dataDir, 'registry.yaml'),
+    '- id: demo\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n', 'utf-8')
+  const secret = 'e'.repeat(64)
+  const secretPath = path.join(home, 'dispatch-secret')
+  fs.writeFileSync(secretPath, secret + '\n', 'utf-8')
+  const prevEnv = {
+    DSH_HOME: process.env.DSH_HOME,
+    FANGCUN_DATA_DIR: process.env.FANGCUN_DATA_DIR,
+    FC_DISPATCH_SECRET_PATH: process.env.FC_DISPATCH_SECRET_PATH,
+  }
+  process.env.DSH_HOME = home
+  process.env.FANGCUN_DATA_DIR = dataDir
+  process.env.FC_DISPATCH_SECRET_PATH = secretPath
+  const created = []
+  const followups = []
+  const teamSets = []
+  const fakeRoot = {
+    effect(fn) { fn() },
+    on() { return () => {} },
+    inject(list, cb) {
+      if (list.includes('commands')) {
+        cb({ commands: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      if (list.includes('webServer')) {
+        cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      cb({ effect: (fn) => { fn() } })
+    },
+    get(name) {
+      if (name === 'agents') {
+        return {
+          create: async (opts) => {
+            created.push(opts)
+            if (typeof opts.setup === 'function') await opts.setup({ stub: 'agentCtx' })
+            const agent = {
+              id: opts.sessionId,
+              session: { id: opts.sessionId, header: { cwd: opts && opts.meta && opts.meta.cwd } },
+              followup: (m) => { followups.push(m) },
+            }
+            return { agent }
+          },
+          get: () => undefined,
+          resume: async () => { throw new Error('本测试不需要 resume') },
+        }
+      }
+      if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+      if (name === 'agentTeams') return { isEnabled: () => false, setEnabled: async (agent, want) => { teamSets.push({ id: agent && agent.id, want }) } }
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+      if (name === 'sessionTitle') return { rename: () => {} }
+      if (name === 'workspaceRegistry') return { resolveByPath: async () => ({ attachSession: async () => {} }) }
+      if (name === 'sessions') return { flush: async () => {} }
+      if (name === 'tools') return { register: () => () => {} }
+      if (name === 'systemPrompt') return { section: () => () => {}, context: () => () => {} }
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const dir = path.join(dataDir, '.dispatch-dsh')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'dispatch-settings.json'),
+    JSON.stringify({ enabled: true, cooldownSec: 0, dailyCap: 0, concurrency: 1 }), 'utf-8')
+  const body = '<!-- fc-plan v1\nmode: chat\nfocus: 这个项目现在最该先做什么？\n-->'
+  const at = '2026-12-19T20:00:00.000Z'
+  const sig = signDispatch(secret, {
+    source: 'gui', project: 'demo', at, kind: 'plan',
+    nonce: 'f'.repeat(32), chars: body.length, missing: [], body,
+  })
+  const file = 'dispatch-demo-20261219200000.md'
+  fs.writeFileSync(path.join(dir, file), [
+    '<!-- fangcun-dispatch v1',
+    'project: demo',
+    `at: ${at}`,
+    'kind: plan',
+    'source: gui',
+    `nonce: ${'f'.repeat(32)}`,
+    `sig: ${sig}`,
+    `chars: ${body.length}`,
+    '-->',
+    '',
+    body,
+  ].join('\n'), 'utf-8')
+  const wait = async (cond, timeout = 4000) => {
+    const end = Date.now() + timeout
+    while (Date.now() < end) {
+      if (cond()) return true
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    return false
+  }
+  try {
+    await withPlanningPipe({}, async (fakePlanning) => {
+      mod.default.apply(fakeRoot, { dataDir })
+      assert.ok(await wait(() => followups.length >= 1 && created.length >= 1), '规划对话派单应开会话')
+      assert.ok(await wait(() => !fs.existsSync(path.join(dir, file))), '派单成功后必须删掉')
+      assert.ok(created.every((c) => /^fangcun-plan-/.test(String(c.sessionId))))
+      const prompt = String(followups[0].content[0].text || '')
+      assert.match(prompt, /一起做方寸项目「demo」的规划/)
+      assert.match(prompt, /fangcun_context（project="demo"）/)
+      assert.match(prompt, /fangcun_memory_briefing（project="demo"）/)
+      assert.match(prompt, /一次只问一个/)
+      assert.match(prompt, /不要问“全项目还是定向”/)
+      assert.match(prompt, /用户明确同意后/)
+      assert.match(prompt, /fangcun_write/)
+      assert.match(prompt, /用户想先说的：这个项目现在最该先做什么？/)
+      assert.ok(!/fangcun_plan_submit|fangcun_plan_state|方寸规划回合/.test(prompt), '规划对话不是控制面回合')
+      assert.ok(!/方寸派单/.test(prompt), 'chat 标记不许落回旧派单任务书')
+      assert.equal(fakePlanning.calls.filter((c) => c.name === 'planning_round_open').length, 0,
+        '规划对话不许开控制面回合')
+      // 2026-12-19 晚：规划会话开专家团（Agent Teams）、叠加全部现有材料、带硬输出标准
+      assert.ok(teamSets.some((t) => t.want === true), '宿主有 agentTeams 时规划会话默认开专家团')
+      assert.match(prompt, /Agent Teams/)
+      assert.match(prompt, /产品\/用户信号/)
+      assert.match(prompt, /每一路必须说出它抓到的具体错/)
+      // 这里的 dataDir 是临时绝对路径（比仓路径长），保留 1500 的宽限；
+      // 固定短路径的紧上限 1350 由 test/chat.test.mjs 守。
+      assert.ok(prompt.length <= 1500, '规划对话 prompt 必须保持瘦身：' + prompt.length + ' 字')
+      assert.match(prompt, new RegExp('task-data/需求/demo\\.md'))
+      assert.match(prompt, /只有两种合法形状/)
+      assert.match(prompt, /现在不值得规划/)
+    })
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 // ── ⑳ Agent Teams：DSH“聊项目”面板的可选开关（2026-12-19 · 问卷 1219-dsh-agent-team S1）──
 //
 // 用户改答：不改方寸设置页，直接在 DSH 调方寸任务时按需选开“智能体团队协作”。
