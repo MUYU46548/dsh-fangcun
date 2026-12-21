@@ -157,7 +157,7 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 
 **模型工具**（REV-014 ②，0.4.0 起；`fangcun_context` 0.5.0 起；日志三件套 0.6.6；
 `fangcun_search` 0.6.7；context 带固定记忆核心 0.7.2；记忆 6 口 0.7.10；规划回合 2 口 2026-12-18）：`apply()` 里 `root.get('tools')`（同样是 `get` 不是 `inject`，理由见事实 11）
-→ `register()` **二十一个**定义（`lib/tool.js`）→ 模型调到就开一条管道连接、用完即关。
+→ `register()` **二十三个**定义（`lib/tool.js`）→ 模型调到就开一条管道连接、用完即关。
 （2026-11-19 起 `fangcun_log_write` 已移除 —— 日志写口对 agent 关闭，见事实 57b。）
 
 | 工具 | 转发 | 说明 |
@@ -177,6 +177,8 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 | `fangcun_memory_write` | `memory_write` | 写一条记忆，**永远落待审批**（不能自批；审批在记忆页） |
 | `fangcun_plan_state` | `planning_session_get` | 读当前规划会话 / 回合（只读；仅限绑定到规划项目的 DSH 会话） |
 | `fangcun_plan_submit` | `planning_round_submit` | 提交当前打开中的规划回合；没回合、没绑定、读不到状态都拒（2026-12-18 第二刀 A-2） |
+| `fangcun_interrogation_state` | `interrogation_round_state` | 读一张卡的拷问回合与待答问题（只读；待验收硬闸） |
+| `fangcun_interrogation_answer` | `interrogation_answer_submit` | 提交拷问回答 + 可核证据；方寸核不到不放行（不能自批） |
 
 `delete_task` **永不做**（`NEVER_ROUTED` + `tool ⑨b` 钉着）—— 事实 51。
 
@@ -194,7 +196,7 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 
 **只白名单转发**，不做任意工具名转发。
 工具名是 `fangcun_*` 而**不是** `mcp__fangcun__*`：后者属于方寸 MCP 客户端，它断开时（卡 140864fa）
-那批工具全会消失，而**这二十一个**走插件自己的管道，仍然可用。
+那批工具全会消失，而**这二十三个**走插件自己的管道，仍然可用。
 输出一律**有界**（列表 30 条、正文 4000 字、决策 8 条、卡 12 张）并在超限时明说 —— 上下文是共用资源。
 注册状态进 `health.tools = { registered, names, error }`。
 

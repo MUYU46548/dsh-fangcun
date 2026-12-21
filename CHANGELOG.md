@@ -1,19 +1,30 @@
 # 变更记录
 
-## 未发布（2026-12-19）· 规划回合边界：不自动造 DSH goal / plan
+## 0.7.31（2026-12-21）· 拷问系统：待验收硬闸 + 独立拷问（只读）+ 观察流
+
+**新**（配套方寸 0.10.11；卡 `拷问系统第一刀证据核验--待验收硬闸---63c5c4f3`、`拷问系统第二刀独立拷问会话opt-in--55628ae0`、`拷问系统tegula-done--her-bc3b21f3`）：
+- 模型工具从 21 个增到 23 个：`fangcun_interrogation_state`（读一张卡的拷问回合与待答问题，只读）、`fangcun_interrogation_answer`（提交回答 + 可核证据；方寸核不到不放行，不能自批）。
+- `tools/pre-execute`：进“待验收”的写口（`move_status` / `update_task` / `fangcun_write` 的 move/update）先取方寸拷问状态；没有 accepted 回合 → deny 并带回待答问题与要用的工具；读不到状态 fail-closed；还没有回合记录（`exists=false`）时放给方寸主进程开第一回合，避免插件先 deny 导致永远开不出回合。
+- `agent/turn-stopping`：被拷问闸拦住的卡，把待答问题 steer 一次（同一回合只催一次）。
+- 观察流：`session/event` 的 `tool/call`（改文件 / 跑命令）摘要经 `audit_observe`（带 `project`）推给方寸；`fangcun_audit_observe` 参数增加 `project`；读工具不推。
+- 深入拷问（opt-in）：派单正文含 `fc-interrogate card:<id>` 标记时，把该会话绑定为 interrogator（`.dsh-chat/interrogation-sessions.json`），标题“方寸·深入拷问 · 卡号”；该会话工具前闸只读：写文件 / 写卡 / 改状态 / 提交回答 / 规划提交 / 出问卷全拒，读与跑命令放行。
+- 测试：新增 `test/interrogation-rounds.test.mjs`；`test/tool.test.mjs` / `test/plugin.test.mjs` / `test/smoke-packed.mjs` 工具名单同步为 23；`npm test` **288 / 0**。
+- 本版同时收进 2026-12-17～12-19 的未发布项（规划回合边界、导出版、证据口真核验、用户动作口、pack/gate/delivery 提交转发、Agent Teams 开关、超时误报修复等，见下）。
+
+## 0.7.31（2026-12-19）· 规划回合边界：不自动造 DSH goal / plan
 
 - `buildPlanningRoundPrompt` 在每种回合提示里写明：DSH 内置的 `/goal` / `/plan` 不属于方寸规划回合；不要为本回合自动创建 DSH 长期 goal，也不要自动进入计划模式；只有用户明确要求时使用；本回合完成以 `fangcun_plan_submit` 的回执为准。这是把“靠 AI 自觉”改成显式边界，避免与方寸控制面的目标 / 回合 / 门禁 / 用户确认重复。
 - 测试：`test/planning-rounds.test.mjs` ⑦ / ⑧ 增加边界文案断言；`npm test` **274 / 0**。
 - 追加：`test/plugin.test.mjs` ⑥ 补 `/fangcun-plan-edit` 用户动作口转发与 `/fangcun-plan` 在 gate_round 下自动投递门禁题回合包的覆盖；`npm test` **274 / 0**。
 
-## 未发布（2026-12-19）· 规划导出版（commit → 施工任务卡）
+## 0.7.31（2026-12-19）· 规划导出版（commit → 施工任务卡）
 
 - 方寸主仓：`PlanningSession` 增加可选 `lastExport` 台账（`PlanningExportRecord`）；`planningSessions.ts` 新增 `exportPlanningControlSession` —— 只在用户确认后、无待处理回执、下一步为 `export` 时，把 `kind=slice` 的行用既有 `createTask` 逐个建成施工任务卡（标题 `施工：<切片>`、正文带 `[规划会话:<项目>]` / `[规划行:<行id>]` / 证据口 / 依赖），并落 `lastExport`；重复导出幂等返回同一批卡，不重复建卡；无 slice 拒绝导出空结果；`mcp/tools.ts` 新增内部写口 `planning_export`。新增 `scripts/test/e2e-planning-export.cjs` **11 / 11**。
 - dsh-fangcun：`planning_export` 加入 `PLANNING_INTERNAL_TOOLS`（模型不能直接调）；`/fangcun-plan-confirm` 确认成功且下一步为 `export` 时自动调导出并把卡号回报；新增 `/fangcun-plan-export <项目id>` 重试命令；`planningExportText` / `planningUserActionText` 写清下一步；命令注册断言 8 条、`test/planning-rounds.test.mjs` ⑨ 覆盖导出 deny / 转发 / 文本。
 - 测试：`cd desktop && npm run build` 退出 0；`e2e-planning-export` 11/11、`e2e-planning-evidence` 27/27、session-control 35/35、control 55/55、gates 43/43、check-planning-one-implementation 16/0、check-planning-product-acceptance 9/0；dsh-fangcun `npm test` **274 / 0**。
 - 注：本轮没有重载 / 重启 DSH；运行中宿主真机验证后置。delivery 回执 ingest 仍留另卡。
 
-## 未发布（2026-12-19）· 规划证据口真核验 + DSH 提示对齐
+## 0.7.31（2026-12-19）· 规划证据口真核验 + DSH 提示对齐
 
 - 方寸主仓新增 `desktop/src/main/data/planningEvidence.ts`：`verifyPlanningEvidenceKey` 逐条核 file（存在 / 行 / sha256）、card、decision（有效）、question / lock、quote / user、commit（真 git 对象）、run（回执）、criteria（file / str / num 可核；cmd 明说不在控制面同步执行）；`collectPlanningKnownEvidence` 只把核到的 key 放进 knownEvidence。
 - `planningSessions.ts` 每次算 nextAction / 过门时生成证据上下文（`evaluatePlanningBrief` / `confirm` / `submit` / `open` / 用户动作），调用方显式给的 knownEvidence 与自动核到的并集；核不到的证据使行标红并阻断确认。
@@ -21,14 +32,14 @@
 - 测试：新增 `scripts/test/e2e-planning-evidence.cjs` **27 / 27**；`e2e-planning-session-control` 35/35、`e2e-planning-control` 55/55、`e2e-planning-gates` 43/43；dsh-fangcun `npm test` **274 / 0**。
 - 注：运行中的 DSH host 半本轮未重载；真机宿主验证后置。
 
-## 未发布（2026-12-19）· 规划控制面用户动作口
+## 0.7.31（2026-12-19）· 规划控制面用户动作口
 
 - 方寸主仓：`planningSessions.ts` 新增 `answerPlanningWant` / `editPlanningBriefRow` / `confirmPlanningControlSession` / `resumePlanningControlSession`（读会话 → 调状态机 → 仅接受时落盘）；`mcp/tools.ts` 新增 USER ACTION 口 `planning_user_answer` / `planning_user_edit` / `planning_user_confirm` / `planning_user_resume`。`e2e-planning-session-control.cjs` **35 / 35**（回答转 await_confirm、确认写 commit、重复确认被拒、用户改行不吃新证据、两轮失败进 blocked 后可恢复）。
 - dsh-fangcun：`lib/planningRounds.js` 把四个用户动作口列入 `PLANNING_INTERNAL_TOOLS`（模型不能直接调），新增 `callPlanningUserAction` / `planningUserActionText`；`lib/index.js` 新增 `/fangcun-plan-answer <项目id> <原话>`、`/fangcun-plan-confirm <项目id>`、`/fangcun-plan-resume <项目id>`、`/fangcun-plan-edit <项目id> <行id> <新文本>` 四条命令；answer / resume 成功后若下一步可开回合，自动开回合并投回当前会话；`planningSubmitText` 对 `ask_user` / `await_confirm` 写明下一步入口，不替用户回答或确认。`lib/chat.js` 加改行输入解析。
 - 测试：`npm test` **274 / 0**（`planning-rounds.test.mjs` ⑨ + 命令注册断言更新到 7 条）。
 - 注：本轮仍按 2026-12-18 口径没有重载 / 重启 DSH；运行中的宿主是旧 host 半，真机命令/回合验证后置。
 
-## 未发布（2026-12-19）· 规划回合：pack / gate / delivery 提交转发
+## 0.7.31（2026-12-19）· 规划回合：pack / gate / delivery 提交转发
 
 - `lib/planningRounds.js`：`fangcun_plan_submit` / MCP 提交转发补上 `gate_answers`、`learned_candidates`、`review_gaps`（camelCase 入参，snake_case 发给方寸）；`planningStateText` 展示开放门禁题（id / node / row / question / expected）和待处理回执摘要；`buildPlanningRoundPrompt` 按 `pack` / `gate` / `delivery` 回合给出各自协议，pack 回合给出带绝对路径的现状包刷新命令；`planningTurnStopText` 按回合类型提示提交什么。
 - `lib/tool.js`：`fangcun_plan_submit` 参数 schema 增加 `gateAnswers` / `learnedCandidates` / `reviewGaps`；模型可调用的规划工具仍只有 `fangcun_plan_state` / `fangcun_plan_submit`。
@@ -36,7 +47,7 @@
 - 测试：`npm test` **273 / 0**；方寸 `e2e-planning-session-control` **25 / 25**（含 pack 回合链路与伪造 pack 不采信）。
 - 注：运行中的 DSH 宿主仍是旧 host 半，按用户 2026-12-18 口径未重载 / 未重启；真机宿主验证后置。
 
-## 未发布（2026-12-19）· DSH 聊项目面板可选开启智能体团队协作（Agent Teams）
+## 0.7.31（2026-12-19）· DSH 聊项目面板可选开启智能体团队协作（Agent Teams）
 
 **新**（配套问卷 `1219-dsh-agent-team` S1 改答；S2 保持 A）：
 - DSH 的“聊项目”面板（composer 工具行 + 侧栏底部）新增复选框“开启智能体团队协作（本会话）”：默认关，记住上次选择（localStorage `fc-project-chat:agent-team`）；宿主能力不可用 / 未确认时禁用并说明原因。
@@ -46,7 +57,7 @@
 - 测试：`test/plugin.test.mjs` ⑳（先于 followup / 续开切换 / 不重复写 / 规划同路 / 缺服务拒绝）与 `test/client.test.mjs` ⑧（真渲染 checkbox、能力可用才可勾、POST 带选择、localStorage 记住）→ `npm test` **272 / 0**。
 - 真机说明：按用户 2026-12-18 口径，本轮**不重载 / 不重启 DSH**；离线预览用真实 React + 当前 client.js / 假后端出图，已目检（`docs/ui-previews/dsh-fangcun-team-toggle/`）。DSH 运行中的宿主仍需下次正常启动 / 重载后才加载本改动。
 
-## 未发布（2026-12-18）· 规划控制面 v0.2 第二刀 A-2
+## 0.7.31（2026-12-18）· 规划控制面 v0.2 第二刀 A-2
 
 **新**（配套方寸 A-1，commit `047d7b5`）：
 - `/fangcun-plan` 的当前会话 / `--new` / `--resume` 改为先向方寸 `planning_round_open` 要回合；不再取旧 `planning_taskbook`。启动消息 = 方寸回执的状态 + 插件只写“认知工人怎么提交”的回合协议。
@@ -56,7 +67,7 @@
 - 测试：新增 `test/planning-rounds.test.mjs` 7 条；`npm test` **270 / 0**；跨仓冒烟（方寸 A-1 真实 MCP 处理器 + 插件 `planningRounds` 调用）通过。
 - 注：没有在运行中的 DSH 里重载 / 重启；真实 `/fangcun-plan` 的宿主内验证要等下一次正常启动。方寸 A-1 也尚未装入当前运行中的方寸。
 
-## 未发布（2026-12-17）· 修「方寸未连接」超时误报
+## 0.7.31（2026-12-17）· 修「方寸未连接」超时误报
 
 **修**（用户 2026-12-17：「方寸 · 未连接是一个已经持续很久的 BUG」）：
 - 根因实测：方寸 MCP 工具在其 Electron 主进程里同步算 —— `memory_organize` 一次约 2.9s（limit 8），期间别的连接发来的 `list_tasks` 要排队到 3.1s+；插件 `McpPipeClient` 默认超时 3000ms → 超时被 catch 一律渲染成「方寸未连接」；`BoardStatus` 的 60 秒刷新也会把系统上下文那行翻成「未连接」，方寸一恢复又翻回来（用户看到的就是持续间歇的「未连接」）。

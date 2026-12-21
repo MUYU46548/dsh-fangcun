@@ -38,11 +38,11 @@ const byName = (tools) => Object.fromEntries(tools.map((t) => [t.name, t]))
 test('① 造出真工具，定义字段齐全', () => {
   const { deps } = fakeDeps()
   const tools = buildTools(deps)
-  assert.equal(tools.length, 21)
+  assert.equal(tools.length, 23)
   const t = byName(tools)
   assert.deepEqual(Object.keys(t).sort(), [
     'fangcun_audit_observe',
-    'fangcun_card', 'fangcun_context', 'fangcun_log',
+    'fangcun_card', 'fangcun_context', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
     // 2026-12-18 规划控制面 v0.2（第二刀 A-2）：DSH 会话内规划回合的读写口

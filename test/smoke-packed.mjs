@@ -61,7 +61,7 @@ assert.deepEqual(
   toolDefs.map((d) => d.name).sort(),
   [
     'fangcun_audit_observe',
-    'fangcun_card', 'fangcun_context', 'fangcun_log',
+    'fangcun_card', 'fangcun_context', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
     'fangcun_plan_state', 'fangcun_plan_submit',
