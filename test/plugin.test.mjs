@@ -962,7 +962,7 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     }) + '\n', 'utf8')
     const chatNoChat = await chatCommand.handler({ rawInput: '--resume onlyplan 聊两句' })
     assert.equal(chatNoChat.kind, 'error', '只有规划会话时不许被 --resume 聊天劫走')
-    assert.match(chatNoChat.text, /还没有「onlyplan」的项目聊天会话记录/)
+    assert.match(chatNoChat.text, /还没有「onlyplan」的聊项目会话/)
     assert.equal(resumed.length, 1, '不许 resume 规划会话')
     fs.writeFileSync(mapFile, mapBeforeOnlyPlan, 'utf8')
 
@@ -1260,7 +1260,7 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-project-chat-'))
   const repo = path.join(tmp, 'repo')
   fs.mkdirSync(repo, { recursive: true })
-  fs.writeFileSync(path.join(tmp, 'registry.yaml'), '- id: demo\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n', 'utf8')
+  fs.writeFileSync(path.join(tmp, 'registry.yaml'), '- id: demo\n  name: 示例项目\n  repo: "' + repo.replace(/\\/g, '\\\\') + '"\n', 'utf8')
   const created = []
   const resumed = []
   const followups = []
@@ -1343,6 +1343,7 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     assert.equal(r.json.ok, true)
     assert.equal(r.json.projects.length, 1)
     assert.equal(r.json.projects[0].id, 'demo')
+    assert.equal(r.json.projects[0].name, '示例项目', '界面显示中文项目名，不是 id')
     assert.equal(r.json.projects[0].chat, false)
     assert.equal(r.json.projects[0].plan, false)
 
@@ -1352,12 +1353,14 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     assert.equal(r.json.ok, true)
     assert.equal(r.json.mode, 'chat')
     assert.equal(r.json.resumed, false)
-    assert.match(r.json.title, /聊项目 · demo/)
+    assert.match(r.json.title, /聊项目 · 示例项目/)
     const chatId = r.json.sessionId
     assert.equal(created.length, 1)
     assert.match(chatId, /^fangcun-chat-/)
     assert.equal(followups.length, 1)
     assert.match(followups[0].content[0].text, /fangcun_context/)
+    assert.match(followups[0].content[0].text, /你正在和用户聊方寸项目「示例项目」/)
+    assert.ok(!/你正在和用户聊方寸项目「demo」/.test(followups[0].content[0].text), '提示词展示名用中文项目名')
 
     r = await call(getReq())
     assert.equal(r.json.projects[0].chat, true)
@@ -1372,15 +1375,18 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     assert.equal(resumed[0].resumeSessionId, chatId)
     assert.equal(followups.length, 2)
 
-    // 新开规划：cwd=dataDir，映射 kind=plan
+    // 2026-12-23（用户：只点按钮不敲命令 + 显示中文项目名）：
+    // 面板「规划」按钮直接开新规划对话（与方寸规划页 mode:chat 同一套提示词），不再走旧控制面回合。
     r = await call(postReq({ project: 'demo', mode: 'plan', resume: false }))
     assert.equal(r.status, 200, JSON.stringify(r.json))
-    assert.match(r.json.title, /规划 · demo/)
+    assert.match(r.json.title, /规划 · 示例项目/)
     const planId = r.json.sessionId
     assert.equal(created.length, 2)
     assert.match(planId, /^fangcun-plan-/)
-    assert.match(followups[2].content[0].text, /方寸规划回合/)
-    assert.match(followups[2].content[0].text, /fangcun_plan_submit/)
+    assert.match(followups[2].content[0].text, /你正在和用户一起做方寸项目「示例项目」的规划/)
+    assert.match(followups[2].content[0].text, /fangcun_context/)
+    assert.ok(!/fangcun_plan_submit|方寸规划回合/.test(followups[2].content[0].text), '按钮规划不是旧控制面回合')
+    assert.equal(created[1].meta.cwd, path.resolve(repo), '规划对话会话落在项目仓库，读得到需求/现状包')
 
     r = await call(getReq())
     assert.equal(r.json.projects[0].chat, true)
@@ -1390,14 +1396,8 @@ test('⑲ 项目聊/规划按钮后端：列项目、新开、续开、本机同
     assert.equal(r.status, 200, JSON.stringify(r.json))
     assert.equal(r.json.sessionId, planId, '规划续开必须选 kind=plan 的映射，不拿聊项目会话凑')
     assert.equal(resumed.length, 2)
-
-    // 方寸开不了规划回合：按钮后端把原因带回，不建规划会话。
-    fakePlanning.setReply({ ok: false, error: '现状包不存在：先刷新现状包，再开规划回合' })
-    r = await call(postReq({ project: 'demo', mode: 'plan', resume: false }))
-    assert.equal(r.status, 400)
-    assert.match(r.json.error, /现状包不存在/)
-    assert.equal(created.length, 2, '方寸控制面没开回合时不许建新规划会话')
-    assert.ok(fakePlanning.calls.some((c) => c.name === 'planning_round_open' && c.args.project === 'demo'))
+    assert.match(followups[3].content[0].text, /你正在和用户一起做方寸项目「示例项目」的规划/)
+    assert.equal(fakePlanning.calls.length, 0, '按钮规划不再碰旧 planning_round_open 控制面')
 
     // 输入与安全闸
     r = await call(postReq({ project: 'nope', mode: 'chat' }))
@@ -1827,20 +1827,18 @@ test('⑳ 项目会话可按需开启 DSH Agent Teams：先于 followup、能力
     assert.match(r.json.error, /布尔值/)
     assert.equal(created.length, 1, '参数不合法不许建会话')
 
-    // 规划会话同一条路：也按复选框落 Team，再投规划回合消息
-    await withPlanningPipe({}, async (fakePlanning) => {
-      r = await call(postReq({ project: 'demo', mode: 'plan', resume: false, agentTeams: true }))
-      assert.equal(r.status, 200, JSON.stringify(r.json))
-      assert.match(r.json.title, /规划 · demo/)
-      const planId = r.json.sessionId
-      assert.equal(created.length, 2)
-      assert.deepEqual(
-        events.filter((e) => e[1] === planId),
-        [['team', planId, true], ['followup', planId]],
-      )
-      assert.match(followups[followups.length - 1].content[0].text, /方寸规划回合/)
-      assert.ok(fakePlanning.calls.some((c) => c.name === 'planning_round_open' && c.args.project === 'demo'))
-    })
+    // 规划按钮同一条路：也按复选框落 Team，再投规划对话消息（不再走旧控制面回合）
+    r = await call(postReq({ project: 'demo', mode: 'plan', resume: false, agentTeams: true }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.match(r.json.title, /规划 · demo/)
+    const planId = r.json.sessionId
+    assert.equal(created.length, 2)
+    assert.deepEqual(
+      events.filter((e) => e[1] === planId),
+      [['team', planId, true], ['followup', planId]],
+    )
+    assert.match(followups[followups.length - 1].content[0].text, /fangcun_context/)
+    assert.ok(!/方寸规划回合|fangcun_plan_submit/.test(followups[followups.length - 1].content[0].text))
 
     // 宿主没有 agentTeams 服务，且用户要开：明说失败，不建会话、不投递
     teamSupported = false

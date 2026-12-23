@@ -951,7 +951,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'fcp-title' }, '方寸项目 · 选一个'),
             h('button', { type: 'button', className: 'fcp-close', 'aria-label': '关闭', onClick: () => setOpen(false) }, '×'),
           ),
-          h('div', { className: 'fcp-hint' }, '聊项目只聊不写卡；规划用方寸本轮走到位的问答任务书，未走通先说明差哪步。'),
+          h('div', { className: 'fcp-hint' }, '选一个项目点按钮就行：聊项目=读上下文聊清楚、只聊不自动写卡；规划=开/续规划对话，读需求·现状包·决定，聊成的结论由 DSH 建卡或提待审批决定。'),
           h('label', {
             className: 'fcp-team' + (teamAvailable ? '' : ' fcp-team-off'),
             title: teamAvailable
@@ -982,7 +982,8 @@ window.__ModuleLoader__.load({
           !loading && !error && projects.length === 0 ? h('div', { className: 'fcp-note' }, '还没有登记项目：先在方寸登记一个项目，再回来点这里。') : null,
           !loading ? projects.map((p) => h('div', { className: 'fcp-row', key: String(p.id || '') },
             h('div', { className: 'fcp-meta' },
-              h('div', { className: 'fcp-name', title: String(p.id || '') }, String(p.name || p.id || '')),
+              // 2026-12-23：界面只显示项目名称（通常是中文名），不显示项目 id
+              h('div', { className: 'fcp-name', title: String(p.name || '') }, String(p.name || '未命名项目')),
               h('div', { className: 'fcp-repo', title: String(p.repo || '') }, String(p.repo || '未登记仓库')),
             ),
             h('div', { className: 'fcp-actions' },

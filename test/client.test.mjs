@@ -252,6 +252,11 @@ test('⑦ 聊项目按钮：真渲染出按钮（不是只有命令），且调�
   assert.match(src, /openSession/, '用宿主 uiWorkspace.openSession 打开会话')
   assert.match(src, /role:\s*'dialog'|role:\s*"dialog"/, '项目选择面板要有 dialog 语义')
   assert.match(src, /aria-haspopup/, '按钮要有可展开语义')
+  // 2026-12-23（用户：DSH 界面别显示项目 id，要显示项目名称；只点按钮不敲命令）
+  assert.match(src, /String\(p\.name \|\| '未命名项目'\)/, '项目面板显示中文项目名')
+  assert.ok(!/title: String\(p\.id/.test(src), '项目提示不能显示项目 id')
+  assert.match(src, /'聊项目'/, '面板有聊项目按钮')
+  assert.match(src, /'规划'/, '面板有规划按钮（点了开/续规划对话）')
   assert.doesNotMatch(src, /\.innerHTML\s*=|dangerouslySetInnerHTML/, '不往宿主 DOM 塞裸 HTML')
 
   let def = null
