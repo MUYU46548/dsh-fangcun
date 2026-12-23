@@ -44,7 +44,7 @@ mod.default.apply({
 assert.deepEqual(
   registered.map((r) => r.path).sort(),
   [
-    '/fangcun/api/project-chat', '/fangcun/api/settings', '/fangcun/api/tasks', '/fangcun/api/widget-report',
+    '/fangcun/api/project-chat', '/fangcun/api/settings', '/fangcun/api/shape', '/fangcun/api/tasks', '/fangcun/api/widget-report',
     '/fangcun/health.json', '/fangcun/widget.js',
   ],
   '发布包里的路由必须齐（0.7.0 起含设置页；2026-12-16 晚补项目会话按钮后端 1 条）',
@@ -61,13 +61,13 @@ assert.deepEqual(
   toolDefs.map((d) => d.name).sort(),
   [
     'fangcun_audit_observe',
-    'fangcun_card', 'fangcun_context', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
+    'fangcun_card', 'fangcun_context', 'fangcun_input_gate', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
     'fangcun_plan_state', 'fangcun_plan_submit',
     'fangcun_project_memory',
     'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
-    'fangcun_search', 'fangcun_tasks', 'fangcun_write',
+    'fangcun_search', 'fangcun_shape_ask', 'fangcun_shape_finalize', 'fangcun_tasks', 'fangcun_write',
   ],
   '发布包里的模型工具必须齐全',
 )

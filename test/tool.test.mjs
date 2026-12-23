@@ -38,11 +38,11 @@ const byName = (tools) => Object.fromEntries(tools.map((t) => [t.name, t]))
 test('① 造出真工具，定义字段齐全', () => {
   const { deps } = fakeDeps()
   const tools = buildTools(deps)
-  assert.equal(tools.length, 23)
+  assert.equal(tools.length, 26)
   const t = byName(tools)
   assert.deepEqual(Object.keys(t).sort(), [
     'fangcun_audit_observe',
-    'fangcun_card', 'fangcun_context', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
+    'fangcun_card', 'fangcun_context', 'fangcun_input_gate', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
     // 2026-12-18 规划控制面 v0.2（第二刀 A-2）：DSH 会话内规划回合的读写口
@@ -50,7 +50,7 @@ test('① 造出真工具，定义字段齐全', () => {
     'fangcun_project_memory',
     // P24（2026-12-06）：问卷四口升为一等工具 + 观察事实口
     'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
-    'fangcun_search', 'fangcun_tasks', 'fangcun_write',
+    'fangcun_search', 'fangcun_shape_ask', 'fangcun_shape_finalize', 'fangcun_tasks', 'fangcun_write',
   ])
 
   for (const def of tools) {
@@ -87,6 +87,8 @@ test('② 只白名单转发：读只碰 list_tasks / get_task / list_logs / get
   assert.equal(TOOL_ROUTES.fangcun_qn_list, 'qn_list')
   assert.equal(TOOL_ROUTES.fangcun_qn_get, 'qn_get')
   assert.equal(TOOL_ROUTES.fangcun_qn_propose, 'qn_propose')
+  // 2026-12-23（硬骨头 1 · 输入层）：用前检索走 input_gate
+  assert.equal(TOOL_ROUTES.fangcun_input_gate, 'input_gate')
   assert.equal(TOOL_ROUTES.fangcun_qn_bank_import, 'qn_bank_import')
   assert.equal(TOOL_ROUTES.fangcun_audit_observe, 'audit_observe')
   // 2026-11-19：日志写口对 agent 关闭 —— 路由表里不该再有它
@@ -1366,6 +1368,33 @@ test('②d 问口没连上方寸：回“没连上”，不假装已经出好了
   })
   assert.equal(p.ok, false)
   assert.match(p.text, /没有落盘/)
+})
+
+test('②c2 fangcun_qn_get：view/offset/limit 原样转发；长 JSON 不再按 4000 字静默切半', async () => {
+  const big = {
+    ok: true,
+    deck: 'd1',
+    view: 'answers',
+    total: 30,
+    returned: 30,
+    truncated: false,
+    nextCursor: '',
+    answers: Array.from({ length: 30 }, (_, i) => ({
+      id: 'Q' + (i + 1), kind: 'amend', k: '', text: '答案原文'.repeat(20) + i, amended: true, answered: true,
+    })),
+  }
+  const { calls, deps } = fakeDeps({ qn_get: big })
+  const t = byName(buildTools(deps))
+  const r = await t.fangcun_qn_get.execute({ deck: 'd1', view: 'answers', offset: 10, limit: 20 })
+  assert.equal(calls.at(-1).name, 'qn_get')
+  assert.deepEqual(calls.at(-1).args, { deck: 'd1', view: 'answers', offset: 10, limit: 20 })
+  assert.equal(r.ok, true)
+  assert.ok(r.text.length > 4000, '30 题答案不能被 4000 字上限切半')
+  const parsed = JSON.parse(r.text)
+  assert.equal(parsed.total, 30)
+  assert.equal(parsed.answers.length, 30)
+  assert.equal(parsed.answers[29].id, 'Q30')
+  assert.equal(/（已截断）/.test(r.text), false, '长但合法的 JSON 不能被静默截断')
 })
 
 // 2026-12-14 卡 f30608c1：管道连不上 ≠ 方寸没在运行。

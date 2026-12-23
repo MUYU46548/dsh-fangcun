@@ -1,5 +1,29 @@
 # 变更记录
 
+## 0.7.34（2026-12-23）· 拷问闸 stale 放行 + 用前检索工具 + DSH 0.3.0-rc.4 兼容登记
+
+- 新工具 `fangcun_input_gate`（MCP `input_gate`）：问新问题前查旧答 / 相似题 / 冲突；同一道已答题返回旧答且 `blocked=true`，传 `proposed` 与旧答不一致时 `conflict=true` 并带回两侧来源（不自动覆盖）。工具数 25 → 26。
+- 拷问闸：改卡正文后旧回合变成 stale 时，放给方寸主进程按新基准开新回合（`interrogation-base-changed`），与 `exists=false` 同理，不再由插件先 deny 死在旧 stale 上。
+- `dsh.compatibility.dshReleases` 补 DSH `0.3.0-rc.4` = compatible，消除插件页“没登记当前 DSH”的告警；兼容范围仍是 `>=0.2.1-rc.2`。
+- 测试：`test/interrogation-rounds.test.mjs`、`scripts/test/e2e-interrogation-plugin.cjs` 的 stale 断言改为 allow；`npm test` 300 / 0。
+
+## 0.7.33（2026-12-22）· 问卷读取口：30 题答卷不再被截成半卷
+
+- `fangcun_qn_get` 新增 `view="answers"` 短答案视图（id / kind / k / text / option / amended，默认 limit 50）与 `offset` / `limit` 分页，并原样转发给方寸 MCP；结果带 `total / returned / truncated / nextCursor`，截断一定说出来。
+- `runQnTool` 不再用 `MAX_BODY=4000` 把 JSON 静默切半：合法的 30 题答卷一次读完；超过 200000 字才返回明确的 `truncated:true` 提示，绝不吐半份 JSON。
+- `fangcun_qn_list` 描述补充：已批准问卷用 `fangcun_qn_get`（`view="answers"` 或 `offset/limit`）读全，不许拿半卷当全卷。
+- 新规划对话 prompt（`buildProjectPlanChatPrompt`）接入 WorkBuddy 两问：出方向前先问清“替哪个决定服务 / 什么算更好（基线/指标/判据）”，用户已说就直接用；规则文档与 `task-data/抄源/fangcun-base.md` S-01/S-04 同步。
+- 测试：`test/tool.test.mjs` ②c2 钉住参数转发与长 JSON 不被切片；`npm test` **300 / 0**。
+
+## 0.7.32（2026-12-22）· 筹划：一句话 → DSH 选项面板 → 说明 / 一眼全 → 签收 → 派单
+
+**新**（配套方寸 0.10.12）：
+- `fc-plan v1 / mode: shape` 派单：按 `<数据根>/task-data/筹划/<id>.json` 开「筹划 · 标题」会话；不开规划回合，不读项目上下文包 / 卡 / 问卷 / 旧答。会话的 cwd 是数据根，prompt 走 `buildShapePrompt`。
+- 两个模型工具：`fangcun_shape_ask`（一次一问 + 2–4 个具体样子，被否的标题不许再摆）与 `fangcun_shape_finalize`（用户说“行了”后写七节说明 + 一眼全 + 未定；只到待用户签收，不自己签）。工具前闸在筹划会话里挡掉卡 / 问卷 / 记忆 / 写文件。
+- DSH 侧的「筹划」面板（`conversation.input.dock`，`ShapeDock`）：会话绑定筹划且有当前问题时显示；选项可“就这个 / 不要（理由可答可不答）/ 再摆几个 / 跳过 / 都不对，我说个别的 / 行了，出稿”；写完显示去方寸签收的提示。普通会话连续几次没有绑定就停轮询。
+- `/fangcun/api/shape`（本机 GET 状态 / POST 动作）：写回筹划记录并通过宿主 `agents.get/resume` + `followup` 把用户动作投回同一个 DSH 会话；POST 走同源 + JSON 闸。
+- 测试：新增 `test/shape.test.mjs`；`tool.test` / `plugin.test` / `smoke-packed` 的工具与路由名单同步；新增筹划面板后端与 `mode: shape` 派单的插件测试；`npm test` **299 / 0**。
+
 ## 0.7.31（2026-12-21）· 拷问系统：待验收硬闸 + 独立拷问（只读）+ 观察流
 
 **新**（配套方寸 0.10.11；卡 `拷问系统第一刀证据核验--待验收硬闸---63c5c4f3`、`拷问系统第二刀独立拷问会话opt-in--55628ae0`、`拷问系统tegula-done--her-bc3b21f3`）：

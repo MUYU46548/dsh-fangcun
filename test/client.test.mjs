@@ -81,8 +81,9 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
     inject(name, fn) {
       injected.push(name)
       assert.ok(
-        name === 'settings.section' || name === 'conversation.input.left' || name === 'sidebar.footer.action',
-        '只往三个已知 slot 注入，拿到：' + name,
+        name === 'settings.section' || name === 'conversation.input.left'
+          || name === 'sidebar.footer.action' || name === 'conversation.input.dock',
+        '只往四个已知 slot 注入，拿到：' + name,
       )
       fn()
     },
@@ -94,9 +95,9 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
   mod.apply({ get: (name) => (name === 'slots' ? slots : undefined) })
   assert.deepEqual(
     injected.slice().sort(),
-    ['conversation.input.left', 'settings.section', 'sidebar.footer.action'].sort(),
+    ['conversation.input.left', 'conversation.input.dock', 'settings.section', 'sidebar.footer.action'].sort(),
   )
-  assert.equal(registered.length, 3, '必须注册设置一节 + composer 工具行按钮 + 侧栏底部入口')
+  assert.equal(registered.length, 4, '必须注册设置一节 + composer 工具行按钮 + 侧栏底部入口 + 筹划面板')
   const section = registered.find((r) => r.options.name === 'settings.section')
   const seat = registered.find((r) => r.options.name === 'conversation.input.left')
   const foot = registered.find((r) => r.options.name === 'sidebar.footer.action')
@@ -112,6 +113,11 @@ test('③ 真执行工厂：apply 注册 settings.section「方寸」', () => {
   assert.equal(foot.options.id, 'fangcun-project-chat-foot')
   assert.equal(foot.options.label, '聊项目')
   assert.equal(typeof foot.component, 'function')
+  const dock = registered.find((r) => r.options.name === 'conversation.input.dock')
+  assert.ok(dock, '筹划面板必须注册在会话输入框上方（conversation.input.dock）')
+  assert.equal(dock.options.id, 'fangcun-shape-dock-v2')
+  assert.equal(dock.options.label, '筹划')
+  assert.equal(typeof dock.component, 'function')
 })
 
 test('④ 没 slots 服务时安静退场（老宿主不炸）', () => {

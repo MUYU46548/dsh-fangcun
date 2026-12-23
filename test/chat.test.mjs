@@ -97,6 +97,8 @@ test('规划对话 prompt 要叠加现有零件 + 硬输出标准 + 专家团（
   assert.match(text, /只有两种合法形状/)
   assert.match(text, /1–3 条可执行方向/)
   assert.match(text, /现在不值得规划/)
+  assert.match(text, /替哪个决定服务/)
+  assert.match(text, /什么算更好（基线\/指标\/判据）/)
   assert.match(text, /禁止：复述未结卡清单/)
   assert.match(text, /复述未结卡清单/)
   assert.match(text, /工程内部的事（重启 DSH、提交\/未提交、改哪个文件/)

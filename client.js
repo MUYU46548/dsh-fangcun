@@ -25,6 +25,7 @@ window.__ModuleLoader__.load({
     const SETTINGS = '/fangcun/api/settings'
     const TASKS = '/fangcun/api/tasks'
     const PROJECT_CHAT = '/fangcun/api/project-chat'
+    const SHAPE_API = '/fangcun/api/shape'
     const REFRESH_MS = 10_000
     const LS = {
       hidden: 'fc-todo-widget:hidden',
@@ -710,6 +711,95 @@ window.__ModuleLoader__.load({
       '.fcp-team-off input{cursor:not-allowed}',
     ].join('\n')
 
+    /** 筹划面板（2026-12-22）：DSH 会话输入框上方的选项卡。用宿主的 --dsw-* 主题令牌。 */
+    const SHAPE_DOCK_CSS = [
+      '.fcshx-root{box-sizing:border-box;width:100%;display:flex;justify-content:center;padding:0 calc(var(--dsh-composer-side-clearance,16px) + 16px);color:var(--dsw-alias-label-primary);font:inherit}',
+      '.fcshx-root,.fcshx-root *{box-sizing:border-box}',
+      '.fcshx-card{display:flex;flex-direction:column;width:100%;max-width:var(--dsh-chat-content-width,748px);max-height:min(60vh,520px);border:0;border-radius:var(--dsw-radius-xl,20px);background:var(--dsw-specific-input-major,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-label-primary);--dsw-elevation-stroke-color:var(--dsw-alias-border-l2-darkmode-thin);box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.12));overflow:hidden;font-size:14px;line-height:22px;--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2)}',
+      '.fcshx-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-shrink:0;padding:20px 20px 0 24px}',
+      '.fcshx-heading{flex:1;min-width:0}',
+      '.fcshx-eyebrow{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.fcshx-head-title{margin:0;font-size:16px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary);display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+      '.fcshx-head-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;margin-left:auto}',
+      '.fcshx-progress{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:28px;white-space:nowrap}',
+      '.fcshx-icon-btn{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:none;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}',
+      '.fcshx-icon-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '.fcshx-icon-btn:disabled{opacity:.4;cursor:not-allowed}',
+      '.fcshx-icon-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+      '.fcshx-icon-btn svg{display:block}',
+      '.fcshx-body{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;overflow-y:auto;overscroll-behavior:contain}',
+      '.fcshx-question{margin:8px 24px 0;font-size:16px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;white-space:pre-wrap}',
+      '.fcshx-rec-wrap{margin:8px 24px 0}',
+      '.fcshx-rec{margin:0;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;overflow-wrap:anywhere;white-space:pre-wrap}',
+      '.fcshx-rec.is-clamped{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+      '.fcshx-link{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 8px;border:none;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:13px;line-height:20px;cursor:pointer;white-space:nowrap}',
+      '.fcshx-link:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '.fcshx-link:disabled{color:var(--dsw-alias-label-dimmed);opacity:.6;cursor:not-allowed}',
+      '.fcshx-link:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+      '.fcshx-rec-toggle{font-size:12px;min-height:24px;margin-left:-4px;padding:0 4px}',
+      '.fcshx-options{display:flex;flex-direction:column;gap:1px;margin:8px 0 0;padding:4px 12px}',
+      '.fcshx-opt-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border-radius:var(--dsw-radius-md,12px);background:transparent;transition:background-color 120ms ease}',
+      '.fcshx-opt-row:hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcshx-opt-row.is-selected{background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l2)}',
+      '.fcshx-opt-pick{display:flex;align-items:flex-start;gap:8px;width:100%;min-width:0;min-height:48px;padding:8px 0 8px 8px;border:none;background:transparent;color:inherit;text-align:left;cursor:pointer;border-radius:var(--dsw-radius-md,12px)}',
+      '.fcshx-opt-pick:disabled{cursor:default;opacity:.6}',
+      '.fcshx-opt-pick:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
+      '.fcshx-num{display:grid;place-items:center;flex:0 0 20px;width:20px;height:20px;margin-top:2px;border-radius:var(--dsw-radius-xs,4px);background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-weight:500}',
+      '.fcshx-opt-copy{display:flex;flex:1;flex-direction:column;min-width:0}',
+      '.fcshx-opt-line{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;min-width:0}',
+      '.fcshx-opt-title{font-size:14px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary);min-width:0;overflow-wrap:anywhere;display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+      '.fcshx-badge{display:inline-block;flex:none;padding:0 4px;border-radius:var(--dsw-radius-xs,4px);background:var(--dsw-specific-sidebar-nav-item-active-accent);color:var(--dsw-alias-button-info-fill);font-size:12px;line-height:18px;font-weight:600;white-space:nowrap}',
+      '.fcshx-conf{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px;white-space:nowrap}',
+      '.fcshx-desc{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-top:2px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;font-weight:400;overflow-wrap:anywhere;white-space:pre-wrap}',
+      '.fcshx-opt-tail{display:flex;align-items:flex-start;gap:2px;min-height:48px;padding:8px 4px 0 0}',
+      '.fcshx-opt-no{min-height:28px;padding:0 6px;border:none;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:20px;cursor:pointer;white-space:nowrap}',
+      '.fcshx-opt-no:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '.fcshx-opt-no:disabled{opacity:.4;cursor:not-allowed}',
+      '.fcshx-opt-no:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+      '.fcshx-opt-extra{grid-column:1/-1;padding:0 12px 12px 36px}',
+      '.fcshx-full-desc{margin:0 0 8px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;overflow-wrap:anywhere;white-space:pre-wrap}',
+      '.fcshx-facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0 0 8px;font-size:13px;line-height:20px}',
+      '.fcshx-facts dt{color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+      '.fcshx-facts dd{margin:0;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}',
+      '.fcshx-sketch{margin:8px 0 0;padding:8px 12px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;overflow-x:auto}',
+      '.fcshx-empty{margin:8px 24px 0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}',
+      '.fcshx-rej{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 24px 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:20px}',
+      '.fcshx-rej-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;min-height:28px;padding:2px 4px 2px 8px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary)}',
+      '.fcshx-rej-title{text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:240px}',
+      '.fcshx-undo{min-height:28px;padding:0 8px;border:none;border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;cursor:pointer}',
+      '.fcshx-undo:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '.fcshx-undo:focus-visible,.fcshx-chip:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+      '.fcshx-why{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 24px 0;padding:8px 12px;border-radius:var(--dsw-radius-md,12px);background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}',
+      '.fcshx-why strong{color:var(--dsw-alias-label-primary);font-weight:500}',
+      '.fcshx-chip{min-height:28px;padding:0 10px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-sm,8px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:20px;cursor:pointer;white-space:nowrap}',
+      '.fcshx-chip:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcshx-chip:disabled{opacity:.4;cursor:not-allowed}',
+      '.fcshx-free{display:flex;flex-direction:column;gap:8px;margin:8px 24px 0}',
+      '.fcshx-free-field{display:flex;padding:8px 12px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-lg,16px);background:var(--dsw-alias-bg-module-platform)}',
+      '.fcshx-free-field:focus-within{border-color:var(--dsw-alias-state-business-primary)}',
+      '.fcshx-free textarea{flex:1;min-width:0;min-height:64px;resize:vertical;padding:0;border:none;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px}',
+      '.fcshx-free textarea::placeholder{color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}',
+      '.fcshx-free-actions{display:flex;justify-content:flex-end;gap:8px}',
+      '.fcshx-wait{margin:8px 24px 16px;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:22px}',
+      '.fcshx-ready{margin:8px 24px 0;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:22px}',
+      '.fcshx-ready strong{color:var(--dsw-alias-label-primary);font-weight:600}',
+      '.fcshx-error{margin:8px 24px 0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px;white-space:pre-wrap}',
+      '.fcshx-btn{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;border:none;border-radius:var(--dsw-radius-md,12px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;cursor:pointer;white-space:nowrap}',
+      '.fcshx-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcshx-btn:disabled{opacity:.4;cursor:not-allowed}',
+      '.fcshx-btn:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+      '.fcshx-btn.is-outline{box-shadow:inset 0 0 0 var(--dsh-hairline-width,.5px) var(--dsh-button-outline-color,var(--dsw-alias-border-l3))}',
+      '.fcshx-btn.is-outline:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}',
+      '.fcshx-btn.is-primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,#fff)}',
+      '.fcshx-btn.is-primary:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary)))}',
+      '.fcshx-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;flex-shrink:0;padding:12px 24px 16px}',
+      '.fcshx-foot-links{display:flex;align-items:center;flex-wrap:wrap;gap:2px;min-width:0}',
+      '.fcshx-foot-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;margin-left:auto}',
+      '.fcshx-card.is-minimized .fcshx-head{padding-bottom:14px}',
+      '@media (max-width:720px){.fcshx-root{padding:0 8px}.fcshx-head{padding:12px 12px 0 16px}.fcshx-question{margin:6px 16px 0;font-size:15px;line-height:21px}.fcshx-rec-wrap{margin:6px 16px 0}.fcshx-options{padding:4px 8px}.fcshx-opt-extra{padding:0 8px 12px 32px}.fcshx-opt-pick{padding-left:6px}.fcshx-empty,.fcshx-rej,.fcshx-why,.fcshx-free{margin-left:16px;margin-right:16px}.fcshx-foot{padding:12px 16px 12px}.fcshx-head-title{font-size:15px;line-height:21px}.fcshx-card.is-minimized .fcshx-head{padding-bottom:10px}}',
+      '@media (prefers-reduced-motion:reduce){.fcshx-opt-row{transition:none}}',
+    ].join('\n')
+
     /**
      * Composer 工具行里的「聊项目」按钮（2026-12-16 晚 · 用户：「做个按钮很难吗？」）。
      * 不再要求用户记 /fangcun-chat：点按钮 → 列登记项目 → 点「聊项目 / 规划」直接开或续会话，
@@ -921,6 +1011,423 @@ window.__ModuleLoader__.load({
       return h(ProjectChatSeat, { placement: 'footer', compact: Boolean(props && props.wide === false) })
     }
 
+    /**
+     * 方寸筹划面板（2026-12-22）：挂在 conversation.input.dock（会话输入框上方）。
+     *
+     * 只在这个 DSH 会话绑定了一间筹划、并且有当前问题时才显示。
+     * 选项 / “不要”/“再摆几个”/“跳过”/“行了”直接 POST 到 /fangcun/api/shape；
+     * 对话和“怎么说”仍在 DSH 会话里，不搬回方寸。
+     */
+    function ShapeDock(props) {
+      const sid = String((props && (props.sessionId || (props.session && props.session.id))) || '')
+      const [state, setState] = useState(null)
+      const [error, setError] = useState('')
+      const [busyKey, setBusyKey] = useState('')
+      const [lastReject, setLastReject] = useState(null)
+      const [freeOpen, setFreeOpen] = useState(false)
+      const [freeText, setFreeText] = useState('')
+      const [dismissedReady, setDismissedReady] = useState('')
+      const [selectedKey, setSelectedKey] = useState('')
+      const [minimized, setMinimized] = useState(false)
+      const [detailsOpen, setDetailsOpen] = useState({})
+      const [recOpen, setRecOpen] = useState(false)
+      const busyRef = useRef(false)
+      const prevKeyRef = useRef('')
+      const lastSigRef = useRef('')
+      const defaultSelection = (body) => {
+        const q0 = body && body.question && typeof body.question === 'object' ? body.question : null
+        if (!q0) return ''
+        const gone = {}
+        for (const x of (Array.isArray(body.rejected) ? body.rejected : [])) {
+          if (String((x && x.roundId) || '') === String(q0.id || '')) gone[String(x && x.key)] = true
+        }
+        const rec = (Array.isArray(q0.options) ? q0.options : []).find((o) => o && o.recommended === true && !gone[String(o.key)])
+        return rec ? String(rec.key || '') : ''
+      }
+
+      useEffect(() => {
+        setState(null)
+        setError('')
+        setBusyKey('')
+        setLastReject(null)
+        setFreeOpen(false)
+        setFreeText('')
+        setDismissedReady('')
+        setSelectedKey('')
+        setMinimized(false)
+        setDetailsOpen({})
+        setRecOpen(false)
+        prevKeyRef.current = ''
+        lastSigRef.current = ''
+      }, [sid])
+
+      useEffect(() => {
+        if (!sid) return undefined
+        let alive = true
+        let timer = null
+        let missStreak = 0
+        const tick = async () => {
+          if (!alive || busyRef.current) return
+          try {
+            const res = await fetch(SHAPE_API + '?sessionId=' + encodeURIComponent(sid), { cache: 'no-store' })
+            const body = await res.json().catch(() => null)
+            if (!alive) return
+            if (!res.ok || !body || body.ok !== true) {
+              setError('读不到筹划面板：' + ((body && body.error) || ('HTTP ' + res.status)))
+              return
+            }
+            setError('')
+            if (body.active !== true) {
+              setState(null)
+              lastSigRef.current = ''
+              prevKeyRef.current = ''
+              // 普通 DSH 会话不是筹划会话：连续几次都不是就停掉轮询，别让每个会话每 1.5 秒都敲一下。
+              // 连敲 5 次是为了容忍“面板先挂载、绑定文件后落盘”的窄竞态。
+              missStreak += 1
+              if (missStreak >= 5) {
+                alive = false
+                if (timer) clearInterval(timer)
+              }
+              return
+            }
+            missStreak = 0
+            const sig = JSON.stringify(body)
+            if (sig !== lastSigRef.current) {
+              lastSigRef.current = sig
+              setState(body)
+            }
+            const key = String(body.recordId || '') + ':' + String((body.question && body.question.id) || '') + ':' + String(body.status || '')
+            if (!prevKeyRef.current || prevKeyRef.current !== key) {
+              setLastReject(null)
+              setFreeOpen(false)
+              setFreeText('')
+              setSelectedKey(defaultSelection(body))
+              setMinimized(false)
+              setDetailsOpen({})
+              setRecOpen(false)
+            }
+            prevKeyRef.current = key
+          } catch (e) {
+            if (alive) setError('读不到筹划面板：' + String((e && e.message) || e))
+          }
+        }
+        void tick()
+        timer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return
+          void tick()
+        }, 1500)
+        return () => {
+          alive = false
+          if (timer) clearInterval(timer)
+        }
+      }, [sid])
+
+      if (!sid || !state) return null
+      const cur = state
+      const status = String(cur.status || '')
+      if (status === 'signed' || status === 'project' || status === 'dispatched') return null
+      const q = cur.question && typeof cur.question === 'object' ? cur.question : null
+
+      async function act(key, body) {
+        if (busyRef.current) return
+        busyRef.current = true
+        setBusyKey(key)
+        setError('')
+        try {
+          const res = await fetch(SHAPE_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(Object.assign({ sessionId: sid }, body || {})),
+          })
+          const out = await res.json().catch(() => null)
+          if (out && out.state && typeof out.state === 'object') setState(out.state)
+          if (!res.ok || !out || out.ok !== true) throw new Error((out && out.error) || ('HTTP ' + res.status))
+          if (out.warning) setError(String(out.warning))
+          const action = body && body.action
+          if (action === 'reject') {
+            const curQ = cur.question || {}
+            const op = (Array.isArray(curQ.options) ? curQ.options : []).find((o) => o && o.key === body.optionKey)
+            setLastReject({
+              roundId: String(body.roundId || curQ.id || ''),
+              key: String(body.optionKey || ''),
+              title: op ? String(op.title || '') : String(body.optionKey || ''),
+            })
+            setSelectedKey((prev) => (String(prev) === String(body.optionKey || '') ? '' : prev))
+          } else if (action === 'pick' || action === 'more' || action === 'skip' || action === 'free' || action === 'done') {
+            setLastReject(null)
+            setFreeOpen(false)
+            setFreeText('')
+            setSelectedKey('')
+          } else if (action === 'rejectReason') {
+            setLastReject(null)
+          } else if (action === 'undoReject') {
+            setLastReject((prev) => (prev && String(prev.key) === String(body.optionKey || '') ? null : prev))
+          }
+        } catch (e) {
+          setError('操作没成功：' + String((e && e.message) || e))
+        } finally {
+          busyRef.current = false
+          setBusyKey('')
+        }
+      }
+
+      const styleEl = h('style', { key: 'fcshx-style' }, SHAPE_DOCK_CSS)
+      const icon = (up) => h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': 'true' },
+        h('path', {
+          d: up ? 'M4 10l4 -4 4 4' : 'M4 6l4 4 4 -4',
+          fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5,
+          'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+        }),
+      )
+      const qid = q ? 'fcshx-q-' + String(q.id || '') : ''
+      const eyebrowText = '方寸 · 筹划' + (cur.title ? ' · ' + String(cur.title) : '')
+      const header = h('header', { className: 'fcshx-head' },
+        h('div', { className: 'fcshx-heading' },
+          q && minimized
+            ? h('h2', { className: 'fcshx-head-title', id: qid }, String(q.question || ''))
+            : h('div', { className: 'fcshx-eyebrow', title: eyebrowText }, eyebrowText),
+        ),
+        h('div', { className: 'fcshx-head-actions' },
+          q ? h('span', { className: 'fcshx-progress' }, '第 ' + (Number(cur.answered || 0) + 1) + ' 问') : null,
+          q ? h('button', {
+            type: 'button', className: 'fcshx-icon-btn',
+            'aria-label': minimized ? '展开筹划面板' : '收起筹划面板',
+            'aria-expanded': minimized ? 'false' : 'true',
+            title: minimized ? '展开' : '收起',
+            disabled: !!busyKey,
+            onClick: () => setMinimized((v) => !v),
+          }, icon(minimized)) : null,
+        ),
+      )
+      const errEl = error ? h('div', { className: 'fcshx-error', role: 'alert' }, error) : null
+
+      if (!q) {
+        if (status === 'ready') {
+          if (dismissedReady && dismissedReady === String(cur.recordId || '')) return null
+          return h('div', { className: 'fcshx-root', 'data-fc-shape-dock': '1' }, styleEl,
+            h('section', { className: 'fcshx-card' }, header, errEl,
+              h('div', { className: 'fcshx-body' },
+                h('p', { className: 'fcshx-ready' },
+                  h('strong', null, '说明和一眼全的表已经写好了。'),
+                  ' 去方寸“项目 → 筹划”里看；签收后挂到项目（已有或新建）再派单。想改就在会话里接着说。',
+                ),
+              ),
+              h('footer', { className: 'fcshx-foot' },
+                h('div', { className: 'fcshx-foot-actions' },
+                  h('button', {
+                    type: 'button', className: 'fcshx-btn is-outline',
+                    onClick: () => setDismissedReady(String(cur.recordId || '')),
+                  }, '知道了'),
+                ),
+              ),
+            ),
+          )
+        }
+        if (status !== 'talking' && status !== 'draft') return null
+        const waiting = status === 'talking'
+          ? (cur.lastAnswerKind === 'done' ? '正在把说明和一眼全的表写出来…' : '已收到，DSH 正在想下一问…')
+          : '筹划会话已经打开，等 DSH 问第一件…'
+        return h('div', { className: 'fcshx-root', 'data-fc-shape-dock': '1' }, styleEl,
+          h('section', { className: 'fcshx-card' }, header, errEl,
+            h('div', { className: 'fcshx-body' },
+              h('p', { className: 'fcshx-wait' }, waiting),
+            ),
+          ),
+        )
+      }
+
+      const rejected = Array.isArray(cur.rejected) ? cur.rejected : []
+      const rejNow = rejected.filter((x) => String((x && x.roundId) || '') === String(q.id || ''))
+      const rejKeys = {}
+      for (const x of rejNow) rejKeys[String(x.key)] = true
+      const opts = (Array.isArray(q.options) ? q.options : []).filter((o) => o && !rejKeys[String(o.key)])
+      const selectedVisible = !!selectedKey && opts.some((o) => String(o.key || '') === String(selectedKey))
+      const selected = selectedVisible ? String(selectedKey) : ''
+      const confidenceLabel = (v) => {
+        const k = String(v || '').toLowerCase()
+        return k === 'high' ? '高' : k === 'medium' ? '中' : k === 'low' ? '低' : String(v || '')
+      }
+      const choose = (k) => {
+        if (busyRef.current) return
+        setSelectedKey(String(k))
+        setFreeOpen(false)
+        setFreeText('')
+      }
+      const reject = (k) => {
+        if (busyRef.current) return
+        act('reject:' + k, { action: 'reject', optionKey: k, roundId: String(q.id || '') })
+      }
+      const optCards = opts.map((o, i) => {
+        const k = String(o.key || String.fromCharCode(65 + i))
+        const isSel = selected === k
+        const title = String(o.title || '')
+        const summary = String(o.summary || '')
+        const isRec = o.recommended === true
+        const open = !!detailsOpen[k]
+        const facts = []
+        if (o.includes) { facts.push(h('dt', { key: 'i-t' }, '含')); facts.push(h('dd', { key: 'i-v' }, String(o.includes))) }
+        if (o.excludes) { facts.push(h('dt', { key: 'e-t' }, '不含')); facts.push(h('dd', { key: 'e-v' }, String(o.excludes))) }
+        if (o.cost) { facts.push(h('dt', { key: 'c-t' }, '代价')); facts.push(h('dd', { key: 'c-v' }, String(o.cost))) }
+        if (o.risk) { facts.push(h('dt', { key: 'r-t' }, '风险')); facts.push(h('dd', { key: 'r-v' }, String(o.risk))) }
+        const hasLongSummary = summary.length > 100
+        const hasDetails = hasLongSummary || facts.length > 0 || !!o.sketchText
+        const extraId = 'fcshx-d-' + k
+        const extra = open ? h('div', { className: 'fcshx-opt-extra', id: extraId },
+          hasLongSummary ? h('p', { className: 'fcshx-full-desc' }, summary) : null,
+          facts.length ? h('dl', { className: 'fcshx-facts' }, ...facts) : null,
+          o.sketchText ? h('pre', { className: 'fcshx-sketch' }, String(o.sketchText)) : null,
+        ) : null
+        return h('div', {
+          className: 'fcshx-opt-row' + (isSel ? ' is-selected' : ''),
+          key: k, 'data-fc-shape-option': k,
+        },
+          h('button', {
+            type: 'button', className: 'fcshx-opt-pick',
+            role: 'radio', 'aria-checked': isSel ? 'true' : 'false',
+            'aria-label': '就这个：' + title,
+            disabled: !!busyKey,
+            onClick: () => choose(k),
+          },
+            h('span', { className: 'fcshx-num', 'aria-hidden': 'true' }, String(i + 1)),
+            h('span', { className: 'fcshx-opt-copy' },
+              h('span', { className: 'fcshx-opt-line' },
+                h('span', { className: 'fcshx-opt-title' }, title),
+                isRec ? h('span', { className: 'fcshx-badge' }, '推荐') : null,
+                o.confidence ? h('span', { className: 'fcshx-conf' }, '把握 ' + confidenceLabel(o.confidence)) : null,
+              ),
+              summary ? h('span', { className: 'fcshx-desc' }, summary) : null,
+            ),
+          ),
+          h('div', { className: 'fcshx-opt-tail' },
+            h('button', {
+              type: 'button', className: 'fcshx-opt-no',
+              disabled: !!busyKey, title: '不要这个（不用写理由）',
+              onClick: () => reject(k),
+            }, '不要'),
+            hasDetails ? h('button', {
+              type: 'button', className: 'fcshx-icon-btn fcshx-opt-more',
+              'aria-label': open ? '收起细节' : '展开细节',
+              'aria-expanded': open ? 'true' : 'false',
+              'aria-controls': extraId,
+              title: open ? '收起细节' : '展开细节',
+              disabled: !!busyKey,
+              onClick: () => setDetailsOpen((prev) => {
+                const next = Object.assign({}, prev)
+                if (next[k]) delete next[k]; else next[k] = true
+                return next
+              }),
+            }, icon(open)) : null,
+          ),
+          extra,
+        )
+      })
+      const rejRow = rejNow.length ? h('div', { className: 'fcshx-rej' },
+        h('span', null, '已否：'),
+        ...rejNow.map((x) => h('span', { className: 'fcshx-rej-chip', key: String(x.key) },
+          h('span', { className: 'fcshx-rej-title', title: String(x.title || x.key) }, String(x.title || x.key)),
+          x.reason ? h('span', null, ' · ' + String(x.reason)) : null,
+          h('button', {
+            type: 'button', className: 'fcshx-undo', disabled: !!busyKey,
+            onClick: () => act('undo:' + x.key, { action: 'undoReject', optionKey: String(x.key), roundId: String(q.id || '') }),
+          }, '撤销'),
+        )),
+      ) : null
+      const showWhy = lastReject && String(lastReject.roundId) === String(q.id || '')
+        && !!rejKeys[String(lastReject.key)]
+      const whyRow = showWhy ? h('div', { className: 'fcshx-why' },
+        h('strong', null, '为什么不要 ' + String(lastReject.key) + '？'),
+        h('span', null, '可不答，直接跳过'),
+        ...['不喜欢', '不需要', '不合场景', '成本太高'].map((r) => h('button', {
+          key: 'why-' + r, type: 'button', className: 'fcshx-chip', disabled: !!busyKey,
+          onClick: () => act('why:' + lastReject.key, {
+            action: 'rejectReason', optionKey: lastReject.key, roundId: String(q.id || ''), reason: r,
+          }),
+        }, r)),
+        h('button', { type: 'button', className: 'fcshx-undo', onClick: () => setLastReject(null) }, '跳过'),
+      ) : null
+      const freeForm = freeOpen ? h('div', { className: 'fcshx-free' },
+        h('div', { className: 'fcshx-free-field' },
+          h('textarea', {
+            value: freeText, rows: 2, disabled: !!busyKey, autoFocus: true,
+            placeholder: '用你自己的话说：你想要的不是这几个选项里的哪一种？',
+            onChange: (e) => setFreeText(String((e && e.target && e.target.value) || '')),
+          }),
+        ),
+        h('div', { className: 'fcshx-free-actions' },
+          h('button', {
+            type: 'button', className: 'fcshx-btn is-outline', disabled: !!busyKey,
+            onClick: () => { setFreeOpen(false); setFreeText('') },
+          }, '取消'),
+          h('button', {
+            type: 'button', className: 'fcshx-btn is-primary',
+            disabled: !!busyKey || !freeText.trim(),
+            onClick: () => act('free', { action: 'free', text: freeText.trim() }),
+          }, '就这样说'),
+        ),
+      ) : null
+      const recText = String(q.recommendation || '')
+      const recLong = recText.length > 100
+      const rec = recText ? h('div', { className: 'fcshx-rec-wrap' },
+        h('p', { className: 'fcshx-rec' + (!recOpen && recLong ? ' is-clamped' : '') }, recText),
+        recLong ? h('button', {
+          type: 'button', className: 'fcshx-link fcshx-rec-toggle',
+          'aria-expanded': recOpen ? 'true' : 'false',
+          onClick: () => setRecOpen((v) => !v),
+        }, recOpen ? '收起推荐' : '展开推荐') : null,
+      ) : null
+      const foot = h('footer', { className: 'fcshx-foot' },
+        h('div', { className: 'fcshx-foot-links' },
+          q.allowMore !== false ? h('button', {
+            type: 'button', className: 'fcshx-link', disabled: !!busyKey,
+            onClick: () => act('more', { action: 'more', roundId: String(q.id || '') }),
+          }, '再摆几个') : null,
+          h('button', {
+            type: 'button', className: 'fcshx-link', disabled: !!busyKey,
+            'aria-expanded': freeOpen ? 'true' : 'false',
+            onClick: () => { setFreeOpen((v) => !v); setFreeText(''); setSelectedKey('') },
+          }, '都不对，我说个别的'),
+          h('button', {
+            type: 'button', className: 'fcshx-link', disabled: !!busyKey,
+            title: '不想再问了：按现在的记录让 DSH 出稿',
+            onClick: () => act('done', { action: 'done', roundId: String(q.id || '') }),
+          }, '行了，出稿'),
+        ),
+        h('div', { className: 'fcshx-foot-actions' },
+          q.allowSkip !== false ? h('button', {
+            type: 'button', className: 'fcshx-btn is-outline', disabled: !!busyKey,
+            onClick: () => act('skip', { action: 'skip', roundId: String(q.id || '') }),
+          }, '跳过') : null,
+          h('button', {
+            type: 'button', className: 'fcshx-btn is-primary',
+            disabled: !!busyKey || !selected,
+            title: '用选中的这个继续',
+            onClick: () => {
+              if (!selected) return
+              act('pick:' + selected, { action: 'pick', optionKey: selected, roundId: String(q.id || '') })
+            },
+          }, '就这个'),
+        ),
+      )
+      return h('div', { className: 'fcshx-root', 'data-fc-shape-dock': '1' }, styleEl,
+        h('section', {
+          className: 'fcshx-card' + (minimized ? ' is-minimized' : ''),
+          'aria-label': '筹划',
+        }, header, errEl,
+          minimized ? null : h('div', { className: 'fcshx-body' },
+            h('h2', { className: 'fcshx-question', id: qid }, String(q.question || '')),
+            rec,
+            optCards.length
+              ? h('div', { className: 'fcshx-options', role: 'radiogroup', 'aria-label': '下一步选哪个' }, ...optCards)
+              : h('p', { className: 'fcshx-empty' }, '这组选项都被否掉了 —— 可以点“再摆几个”让 DSH 换一组，或者“跳过”。'),
+            rejRow,
+            whyRow,
+            freeForm,
+          ),
+          minimized ? null : foot,
+        ),
+      )
+    }
+
     function apply(ctx) {
       currentCtx = ctx
       report('client-apply')
@@ -956,6 +1463,17 @@ window.__ModuleLoader__.load({
           label: '聊项目',
         }, ProjectFooterSeat)
         report('client-footer-seat')
+        return off
+      })
+      // 2026-12-22：筹划面板 —— 会话输入框上方；只在这个会话绑定了筹划、且有当前问题时显示。
+      slots.inject('conversation.input.dock', () => {
+        const off = slots.register({
+          name: 'conversation.input.dock',
+          id: 'fangcun-shape-dock-v2',
+          order: 12,
+          label: '筹划',
+        }, ShapeDock)
+        report('client-shape-dock-v2')
         return off
       })
     }

@@ -1,6 +1,7 @@
 /**
  * 拷问系统第一刀 · 插件侧纯判定（2026-12-21）
- * 钉住：待验收状态转换才拦；没有 accepted 一律 deny；stale/读不到状态 fail-closed。
+ * 钉住：待验收状态转换才拦；没有 accepted 一律 deny；读不到状态 fail-closed；
+ * stale（改卡正文后基准变化）放给方寸主进程按新基准开新回合（主进程再重出题/重核证据）。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -46,12 +47,13 @@ test('② 没有 accepted 就 deny；accepted 才 allow', () => {
   })
   assert.equal(unopened.kind, 'allow')
   assert.equal(unopened.info.code, 'interrogation-not-opened')
+  // 2026-12-23：改卡正文 → 基准变化 → stale；插件不能先 deny，否则 move 永远停在旧 stale 上。
   const stale = interrogationGateDecision({
     tool: 'update_task', args: { id: 'c2', fields: { status: '待验收' } },
     state: { ok: true, accepted: false, stale: true, status: 'stale' },
   })
-  assert.equal(stale.kind, 'deny')
-  assert.equal(stale.info.code, 'interrogation-stale')
+  assert.equal(stale.kind, 'allow')
+  assert.equal(stale.info.code, 'interrogation-base-changed')
 })
 
 test('③ 读不到状态 = fail-closed（deny），不是放行', () => {

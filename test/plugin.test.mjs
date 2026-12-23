@@ -22,6 +22,9 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { signDispatch } from '../lib/dispatch.js'
 import {
+  attachShapeSession, normalizeShapeRecord, readShapeRecord, writeShapeRecord,
+} from '../lib/shape.js'
+import {
   checkDispatchGate, dispatchSettingsPathOf, normalizeDispatchSettings,
   readDispatchSettings, writeDispatchSettings,
 } from '../lib/dispatch.js'
@@ -595,13 +598,13 @@ test('⑧ apply：注册规则段 + 一行现状，方寸工具调用落自证�
     // REV-014 ②：模型工具真的注册上了（这是"挂件 vs 智能层"的分界线）
     assert.deepEqual(toolDefs.map((d) => d.name).sort(), [
       'fangcun_audit_observe',
-      'fangcun_card', 'fangcun_context', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
+      'fangcun_card', 'fangcun_context', 'fangcun_input_gate', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
       'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
       'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
       'fangcun_plan_state', 'fangcun_plan_submit',
       'fangcun_project_memory',
       'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
-      'fangcun_search', 'fangcun_tasks', 'fangcun_write',
+      'fangcun_search', 'fangcun_shape_ask', 'fangcun_shape_finalize', 'fangcun_tasks', 'fangcun_write',
     ])
     for (const d of toolDefs) {
       assert.ok(d.output && d.output.schema, d.name + ' 缺 output.schema')
@@ -609,7 +612,7 @@ test('⑧ apply：注册规则段 + 一行现状，方寸工具调用落自证�
     }
     const ht = mod.collectHealth().tools
     assert.equal(ht.registered, true)
-    assert.equal(ht.names.length, 23)
+    assert.equal(ht.names.length, 26)
     assert.equal(ht.error, '')
 
     const hp = mod.collectHealth().prompt
@@ -1196,6 +1199,286 @@ test('项目聊天会话（--new）：建宿主会话、带项目上下文、写
     })
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('㉑ 筹划面板后端：状态 / 点选与否定 / 唤醒同一个会话 / 同源闸', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-shape-api-'))
+  const followups = []
+  const resumed = []
+  const liveAgents = new Map()
+  const fakeRoot = {
+    effect(fn) { fn() },
+    on() { return () => {} },
+    inject(list, cb) {
+      if (list.includes('commands')) {
+        cb({ commands: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      if (list.includes('webServer')) {
+        cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      cb({ effect: (fn) => { fn() } })
+    },
+    get(name) {
+      if (name === 'agents') {
+        return {
+          create: async () => { throw new Error('筹划面板不该新建会话') },
+          get: (id) => liveAgents.get(id),
+          resume: async (opts) => {
+            resumed.push(opts)
+            const agent = {
+              session: { id: opts.resumeSessionId },
+              followup: (m) => { followups.push(m) },
+            }
+            liveAgents.set(opts.resumeSessionId, agent)
+            return { agent }
+          },
+        }
+      }
+      if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+      if (name === 'sessionTitle') return { rename: () => {} }
+      if (name === 'workspaceRegistry') return { resolveByPath: async () => ({ attachSession: async () => {} }) }
+      if (name === 'sessions') return { flush: async () => {} }
+      if (name === 'tools') return { register: () => () => {} }
+      if (name === 'systemPrompt') return { section: () => () => {}, context: () => () => {} }
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const id = 'sh-api-1'
+  const rec = normalizeShapeRecord({
+    id,
+    title: '接口测试',
+    idea: '做一个一屏看施工进度的小工具',
+    status: 'talking',
+    rounds: [{
+      id: 'q1',
+      question: '先给谁用？',
+      options: [{ key: 'A', title: '项目经理' }, { key: 'B', title: '班组长' }],
+      answer: null,
+    }],
+    rejected: [],
+    open: [],
+    doc: null,
+    sheet: null,
+  }, id)
+  writeShapeRecord(tmp, rec)
+  attachShapeSession(tmp, { sessionId: 'sess-shape-api', recordId: id, title: '筹划 · 接口测试', cwd: tmp })
+  try {
+    mod.default.apply(fakeRoot, { dataDir: tmp })
+    const route = mod.ROUTES.find((r) => r.path === '/fangcun/api/shape')
+    assert.ok(route, '筹划面板后端路由必须注册')
+    const call = async (req) => {
+      let body = ''
+      const res = { statusCode: 0, setHeader() {}, end(s) { body = String(s) } }
+      await route.handler(req, res)
+      return { status: res.statusCode, json: body ? JSON.parse(body) : null }
+    }
+    const getReq = (extra = {}) => ({
+      method: 'GET', url: '/fangcun/api/shape?sessionId=sess-shape-api',
+      socket: { remoteAddress: '127.0.0.1' }, headers: {}, ...extra,
+    })
+    const postReq = (body, headers = {}) => ({
+      method: 'POST',
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { host: '127.0.0.1:51868', 'content-type': 'application/json', ...headers },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+    })
+
+    let r = await call(getReq())
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.active, true)
+    assert.equal(r.json.recordId, id)
+    assert.equal(r.json.question.id, 'q1')
+    assert.equal(r.json.question.options.length, 2)
+
+    r = await call(getReq({ url: '/fangcun/api/shape?sessionId=someone-else' }))
+    assert.equal(r.status, 200)
+    assert.equal(r.json.active, false)
+
+    // 否定：一点就记，不叫醒模型；理由可空
+    r = await call(postReq({ sessionId: 'sess-shape-api', action: 'reject', optionKey: 'B' }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.woke, false)
+    assert.equal(r.json.state.rejected[0].key, 'B')
+    assert.equal(r.json.state.rejected[0].reason, '')
+    assert.equal(followups.length, 0, '否定不叫醒模型')
+
+    // 点选：写回记录 + 把用户动作投回同一个会话
+    r = await call(postReq({ sessionId: 'sess-shape-api', action: 'pick', optionKey: 'A' }))
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(r.json.woke, true)
+    assert.equal(followups.length, 1)
+    const msg = String(followups[0].content[0].text)
+    assert.match(msg, /用户选了：A「项目经理」/)
+    assert.match(msg, /已经被否掉的（不要重复摆）/)
+    assert.match(msg, /班组长/)
+    assert.match(msg, /fangcun_shape_ask/)
+    assert.equal(followups[0].role, 'user')
+    assert.equal(resumed.length, 1, '冷会话用宿主 resume 续上')
+    assert.equal(resumed[0].resumeSessionId, 'sess-shape-api')
+
+    r = await call(getReq())
+    assert.equal(r.json.question, null)
+    assert.equal(r.json.lastAnswerKind, 'pick')
+    const saved = readShapeRecord(tmp, id)
+    assert.equal(saved.record.rounds[0].answer.kind, 'pick')
+    assert.equal(saved.record.rounds[0].answer.keys[0], 'A')
+
+    // 输入与安全闸
+    r = await call(getReq({ socket: { remoteAddress: '10.0.0.8' } }))
+    assert.equal(r.status, 403)
+    r = await call(getReq({ url: '/fangcun/api/shape' }))
+    assert.equal(r.status, 400)
+    r = await call(postReq({ sessionId: 'sess-shape-api', action: 'pick', optionKey: 'A' }, { origin: 'http://evil.example' }))
+    assert.equal(r.status, 403)
+    r = await call(postReq({ sessionId: 'sess-shape-api', action: 'pick', optionKey: 'A' }, { 'content-type': 'text/plain' }))
+    assert.equal(r.status, 415)
+    r = await call(postReq({ sessionId: 'sess-shape-api', action: 'nonsense' }))
+    assert.equal(r.status, 400)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('㉒ fc-plan mode:shape：按筹划记录开筹划会话，不读项目上下文 / 卡 / 问卷', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-shape-dispatch-'))
+  const dataDir = path.join(home, 'fangcun')
+  fs.mkdirSync(path.join(dataDir, 'task-data', '筹划'), { recursive: true })
+  fs.mkdirSync(path.join(dataDir, '.dispatch-dsh'), { recursive: true })
+  const secret = 'e'.repeat(64)
+  const secretPath = path.join(home, 'dispatch-secret')
+  fs.writeFileSync(secretPath, secret + '\n', 'utf-8')
+  const prevEnv = {
+    DSH_HOME: process.env.DSH_HOME,
+    FANGCUN_DATA_DIR: process.env.FANGCUN_DATA_DIR,
+    FC_DISPATCH_SECRET_PATH: process.env.FC_DISPATCH_SECRET_PATH,
+  }
+  process.env.DSH_HOME = home
+  process.env.FANGCUN_DATA_DIR = dataDir
+  process.env.FC_DISPATCH_SECRET_PATH = secretPath
+  const recordId = 'sh-dispatch-1'
+  const rec = normalizeShapeRecord({
+    id: recordId,
+    title: '施工调度小工具',
+    idea: '做一个把施工进度一屏看清的本地小工具',
+    status: 'draft',
+    rounds: [],
+    rejected: [],
+    open: [],
+    doc: null,
+    sheet: null,
+  }, recordId)
+  writeShapeRecord(dataDir, rec)
+  const created = []
+  const followups = []
+  const fakeRoot = {
+    effect(fn) { fn() },
+    on() { return () => {} },
+    inject(list, cb) {
+      if (list.includes('commands')) {
+        cb({ commands: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      if (list.includes('webServer')) {
+        cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } })
+        return
+      }
+      cb({ effect: (fn) => { fn() } })
+    },
+    get(name) {
+      if (name === 'agents') {
+        return {
+          create: async (opts) => {
+            created.push(opts)
+            if (typeof opts.setup === 'function') await opts.setup({ stub: 'agentCtx' })
+            const agent = {
+              id: opts.sessionId,
+              session: { id: opts.sessionId, header: { cwd: opts && opts.meta && opts.meta.cwd } },
+              followup: (m) => { followups.push(m) },
+            }
+            return { agent }
+          },
+          get: () => undefined,
+          resume: async () => { throw new Error('本测试不需要 resume') },
+        }
+      }
+      if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'p', model: 'm' }) }
+      if (name === 'sessionTitle') return { rename: () => {} }
+      if (name === 'workspaceRegistry') return { resolveByPath: async () => ({ attachSession: async () => {} }) }
+      if (name === 'sessions') return { flush: async () => {} }
+      if (name === 'tools') return { register: () => () => {} }
+      if (name === 'systemPrompt') return { section: () => () => {}, context: () => () => {} }
+      return undefined
+    },
+    logger: { warn() {} },
+  }
+  const dir = path.join(dataDir, '.dispatch-dsh')
+  fs.writeFileSync(path.join(dir, 'dispatch-settings.json'),
+    JSON.stringify({ enabled: true, cooldownSec: 0, dailyCap: 0, concurrency: 1 }), 'utf-8')
+  const body = `<!-- fc-plan v1\nmode: shape\nid: ${recordId}\n-->`
+  const at = '2026-12-22T03:00:00.000Z'
+  const sig = signDispatch(secret, {
+    source: 'gui', project: recordId, at, kind: 'plan',
+    nonce: 'd'.repeat(32), chars: body.length, missing: [], body,
+  })
+  const file = `dispatch-${recordId}-20261222030000.md`
+  fs.writeFileSync(path.join(dir, file), [
+    '<!-- fangcun-dispatch v1',
+    `project: ${recordId}`,
+    `at: ${at}`,
+    'kind: plan',
+    'source: gui',
+    `nonce: ${'d'.repeat(32)}`,
+    `sig: ${sig}`,
+    `chars: ${body.length}`,
+    '-->',
+    '',
+    body,
+  ].join('\n'), 'utf-8')
+  const wait = async (cond, timeout = 4000) => {
+    const end = Date.now() + timeout
+    while (Date.now() < end) {
+      if (cond()) return true
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    return false
+  }
+  try {
+    mod.default.apply(fakeRoot, { dataDir })
+    assert.ok(await wait(() => followups.length >= 1 && created.length >= 1), '筹划派单应开筹划会话')
+    assert.ok(await wait(() => !fs.existsSync(path.join(dir, file))), '筹划派单成功后必须删掉')
+    assert.equal(created.length, 1)
+    assert.match(String(created[0].sessionId), /^fangcun-shape-/)
+    assert.equal(String(created[0].meta && created[0].meta.cwd).replace(/\\/g, '/'),
+      dataDir.replace(/\\/g, '/'), '筹划会话的 cwd 是数据根，不是项目仓库')
+    const prompt = String(followups[0].content[0].text || '')
+    assert.match(prompt, /用户第一句原文：做一个把施工进度一屏看清的本地小工具/)
+    assert.match(prompt, /fangcun_shape_ask/)
+    assert.match(prompt, /fangcun_shape_finalize/)
+    assert.match(prompt, /不要调用 fangcun_context/)
+    assert.match(prompt, /不要用 fangcun_write 建卡/)
+    assert.match(prompt, /task-data\/筹划\/sh-dispatch-1\.json/)
+    assert.ok(!/fangcun_context（project=/.test(prompt), '筹划不按项目上下文包抓材料')
+    assert.ok(!/agent 上下文包|未结卡|卡清单/.test(prompt), '筹划 prompt 不把卡 / 上下文包当输入')
+
+    const bindings = JSON.parse(fs.readFileSync(path.join(dataDir, '.dsh-chat', 'shape-sessions.json'), 'utf8'))
+    assert.equal(bindings.length, 1)
+    assert.equal(bindings[0].recordId, recordId)
+    assert.equal(bindings[0].sessionId, created[0].sessionId)
+    const saved = readShapeRecord(dataDir, recordId)
+    assert.equal(saved.record.status, 'talking', '会话打开后筹划记录从草稿变成已发起')
+    assert.equal(saved.record.sessionId, created[0].sessionId)
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    fs.rmSync(home, { recursive: true, force: true })
   }
 })
 
