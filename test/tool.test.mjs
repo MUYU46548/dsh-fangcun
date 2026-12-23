@@ -500,6 +500,15 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
     },
     // 2026-12-14（卡 `1213-方寸还在丢东西--记不住项目司-e2df34de`）：
     // 司天两小时 62M token 的事故 —— 卡上写「已修」，磁盘上是未提交重写。
+    // 2026-12-23（硬骨头 1）：已定案旧答摘要进 fangcun_context，模型不必再重问旧题
+    input_gate: {
+      ok: true,
+      total: 2,
+      answers: [
+        { id: 'Q-0001', ask: '待办和任务卡的区别是什么？', answer: '待办是给用户看的纯记事；任务卡是给 AI 的工作单元', status: '已答', source: '问卷 1219 · Q1', firstAsked: '2026-12-19' },
+        { id: 'Q-0002', ask: '想法页要不要现在做？', answer: '反问：先别问这个，定义还没定', status: '否决', source: '问卷 1219 · Q2', firstAsked: '2026-12-19' },
+      ],
+    },
     git_facts: {
       ok: true,
       project: 'sitian',
@@ -555,7 +564,12 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   // 七处是并行拉的（不串行）；get_log 只补最新那一条
   // 2026-12-14：第八处是 git_facts（代码事实），与其余七处并行
   const parallel = calls.filter((c) => c.name !== 'get_log').map((c) => c.name).sort()
-  assert.deepEqual(parallel, ['decision_list', 'git_facts', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter', 'project_memory'])
+  assert.deepEqual(parallel, ['decision_list', 'git_facts', 'input_gate', 'list_logs', 'list_tasks', 'memory_briefing', 'memory_core', 'project_charter', 'project_memory'])
+  // 旧答摘要必须进返回与渲染（问了旧题先找旧答，不重问）
+  assert.equal(r.oldAnswers.length, 2)
+  assert.equal(r.oldAnswers[0].id, 'Q-0001')
+  assert.equal(r.oldAnswersTotal, 2)
+  assert.equal(r.oldAnswersUnavailable, false)
   const getLogs = calls.filter((c) => c.name === 'get_log')
   assert.equal(getLogs.length, 1, '只为最新一条日志补下一步，不是整页拉')
 
@@ -594,6 +608,11 @@ test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 
   assert.match(text, /其中已跟踪改动 0 · 未跟踪 551/)
   assert.match(text, /未提交改动|卡里写的「已修」/)
   // 记忆核心要真的出现在一屏里；归档只报数，不把标题/摘要塞进来
+  // 2026-12-23：旧答摘要 + 用前检索提示要出现在一屏里
+  assert.match(text, /## 旧答（已答过的问卷题 · 不要再问）/)
+  assert.match(text, /待办和任务卡的区别是什么/)
+  assert.match(text, /待办是给用户看的纯记事/)
+  assert.match(text, /fangcun_input_gate/)
   assert.match(text, /记忆核心/)
   assert.match(text, /D1 征询≠授权/)
   assert.match(text, /6 条归档记忆/)
