@@ -427,7 +427,7 @@ test('⑧ apply：注册规则段 + 一行现状，方寸工具调用落自证�
       'fangcun_card', 'fangcun_context', 'fangcun_input_gate', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
       'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
       'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
-      'fangcun_project_memory',
+      'fangcun_project_memory', 'fangcun_qa_answer',
       'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
       'fangcun_search', 'fangcun_shape_ask', 'fangcun_shape_finalize', 'fangcun_tasks', 'fangcun_write',
     ])
@@ -437,7 +437,7 @@ test('⑧ apply：注册规则段 + 一行现状，方寸工具调用落自证�
     }
     const ht = mod.collectHealth().tools
     assert.equal(ht.registered, true)
-    assert.equal(ht.names.length, 24)
+    assert.equal(ht.names.length, 25)
     assert.equal(ht.error, '')
 
     const hp = mod.collectHealth().prompt
@@ -609,6 +609,139 @@ test('⑩ 派单消费：真的投给 Agent（followup），不是往会话日�
     //   所以这里按分隔符归一后比 —— 别为了一个断言去写半截 YAML 解析器）
     assert.equal(String(created[0].meta.cwd).replace(/\\\\/g, '\\').replace(/\//g, '\\'),
       'E:\\CODE\\CangKu\\dsh-fangcun', '落在项目仓库里，不是 _no-cwd')
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+    if (prevData === undefined) delete process.env.FANGCUN_DATA_DIR
+    else process.env.FANGCUN_DATA_DIR = prevData
+    if (prevPipe === undefined) delete process.env.FANGCUN_MCP_PIPE
+    else process.env.FANGCUN_MCP_PIPE = prevPipe
+    if (prevSecret === undefined) delete process.env.FC_DISPATCH_SECRET_PATH
+    else process.env.FC_DISPATCH_SECRET_PATH = prevSecret
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('⑩-qa 问答派单：开后台答题会话（cwd=项目仓库、prompt 带问题与 fangcun_qa_answer）并写绑定', async () => {
+  // 2026-12-23：项目问答的重头在插件消费 mode:qa 派单 → 开一个后台会话读真实仓库。
+  // 这里用假宿主钉住：拿到对的 cwd、prompt 里带问题与写回工具、会话绑定落盘、派单消费掉。
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-qa-dispatch-'))
+  const dataDir = path.join(home, 'fangcun')
+  const repoDir = path.join(home, 'repo-demo')
+  fs.mkdirSync(path.join(repoDir, 'src'), { recursive: true })
+  fs.mkdirSync(path.join(dataDir, 'qa'), { recursive: true })
+  const prevHome = process.env.DSH_HOME
+  const prevData = process.env.FANGCUN_DATA_DIR
+  const prevPipe = process.env.FANGCUN_MCP_PIPE
+  const prevSecret = process.env.FC_DISPATCH_SECRET_PATH
+  process.env.DSH_HOME = home
+  process.env.FANGCUN_DATA_DIR = dataDir
+  process.env.FANGCUN_MCP_PIPE = `\\\\.\\pipe\\dsh-fangcun-qa-${process.pid}-${Date.now()}`
+  const secret = 'b'.repeat(64)
+  const secretPath = path.join(home, 'dispatch-secret')
+  fs.writeFileSync(secretPath, secret + '\n', 'utf-8')
+  process.env.FC_DISPATCH_SECRET_PATH = secretPath
+
+  fs.writeFileSync(path.join(dataDir, 'registry.yaml'), [
+    'projects:',
+    '  - id: demo',
+    '    name: 演示项目',
+    '    repo: ' + JSON.stringify(repoDir),
+    '',
+  ].join('\n'), 'utf-8')
+  const qaId = 'qa-plugin-test-1'
+  fs.writeFileSync(path.join(dataDir, 'qa', qaId + '.json'), JSON.stringify({
+    version: 1, id: qaId, project: 'demo', question: '现在改到哪了？还差什么？',
+    status: '在查', answer: '', evidence: [], error: '', isNew: false, closed: false,
+    createdAt: '2026-12-23T01:00:00.000Z', updatedAt: '2026-12-23T01:00:00.000Z',
+    dispatchedAt: '', answeredAt: '', seenAt: '', sessionId: '',
+  }, null, 2), 'utf-8')
+
+  const dispatchDir = path.join(dataDir, '.dispatch-dsh')
+  fs.mkdirSync(dispatchDir, { recursive: true })
+  fs.writeFileSync(path.join(dispatchDir, 'dispatch-settings.json'),
+    JSON.stringify({ enabled: true, cooldownSec: 0, dailyCap: 0, concurrency: 1 }), 'utf-8')
+  const body = ['<!-- fc-plan v1', 'mode: qa', `id: ${qaId}`, '-->'].join('\n')
+  const nonce = 'c'.repeat(32)
+  const at = '2026-12-23T01:00:05.000Z'
+  const sig = signDispatch(secret, {
+    source: 'gui', project: qaId, at, kind: 'plan', nonce,
+    chars: body.length, missing: [], body,
+  })
+  fs.writeFileSync(path.join(dispatchDir, `dispatch-${qaId}-20261223010005.md`), [
+    '<!-- fangcun-dispatch v1',
+    `project: ${qaId}`,
+    'at: ' + at,
+    'kind: plan',
+    'source: gui',
+    'nonce: ' + nonce,
+    'sig: ' + sig,
+    `chars: ${body.length}`,
+    '-->',
+    '',
+    body,
+  ].join('\n'), 'utf-8')
+
+  const followups = []
+  const created = []
+  const renamed = []
+  try {
+    const handled = new Promise((resolve) => {
+      mod.default.apply({
+        on() { return () => {} },
+        effect(fn) { fn() },
+        inject(_l, cb) { cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } }) },
+        get(name) {
+          if (name === 'agents') {
+            return {
+              async create(opts) {
+                created.push(opts)
+                if (typeof opts.setup === 'function') await opts.setup({ stub: 'agentCtx' })
+                const session = {
+                  header: { cwd: opts && opts.meta && opts.meta.cwd },
+                  append: () => {},
+                }
+                const agent = {
+                  id: opts.sessionId,
+                  session,
+                  followup(message) { followups.push(message); resolve() },
+                }
+                return { agent, dispose: async () => {} }
+              },
+            }
+          }
+          if (name === 'sessionTitle') return { rename: (s, t) => renamed.push(t) }
+          if (name === 'sessions') return { flush: async () => true }
+          if (name === 'agentDefaultModel') {
+            return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1' }) }
+          }
+          if (name === 'agentPresets') {
+            return { resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) }
+          }
+          return undefined
+        },
+      })
+    })
+    await Promise.race([handled, new Promise((r) => setTimeout(r, 3000))])
+    // followup 先被 resolve，consumeDispatch 还要等 open 返回后才删派单文件
+    await new Promise((r) => setTimeout(r, 120))
+
+    assert.equal(followups.length, 1, '问答派单必须起一个后台答题会话')
+    const prompt = String(followups[0].content[0].text || '')
+    assert.match(prompt, /现在改到哪了？还差什么？/, 'prompt 必须带上用户的问题')
+    assert.match(prompt, /fangcun_qa_answer/, 'prompt 必须告诉模型用写回工具')
+    assert.match(prompt, /不要用任务卡/, '答案只认真实产物，不靠卡 / 日志 / 决定')
+    assert.equal(String(created[0].meta.cwd).replace(/\\\\/g, '\\').replace(/\//g, '\\'), repoDir,
+      '后台答题会话的工作目录必须是项目仓库')
+    assert.ok(renamed.some((t) => /问答 · 演示项目/.test(t)), '会话标题要能认（问答 · 项目名）')
+    const left = fs.readdirSync(dispatchDir).filter((n) => /^dispatch-.*\.md$/.test(n))
+    assert.equal(left.length, 0, '派单被消费后要删掉，不许重复开')
+    const bindFile = path.join(dataDir, '.dsh-chat', 'qa-sessions.json')
+    assert.ok(fs.existsSync(bindFile), '必须写问答会话绑定（fangcun_qa_answer 靠它找到问答记录）')
+    const binds = JSON.parse(fs.readFileSync(bindFile, 'utf-8'))
+    assert.equal(binds[binds.length - 1].recordId, qaId)
+    const rec = JSON.parse(fs.readFileSync(path.join(dataDir, 'qa', qaId + '.json'), 'utf-8'))
+    assert.equal(rec.sessionId, binds[binds.length - 1].sessionId, '问答记录要回填 sessionId')
   } finally {
     if (prevHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = prevHome

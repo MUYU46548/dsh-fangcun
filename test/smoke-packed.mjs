@@ -64,7 +64,7 @@ assert.deepEqual(
     'fangcun_card', 'fangcun_context', 'fangcun_input_gate', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
-    'fangcun_project_memory',
+    'fangcun_project_memory', 'fangcun_qa_answer',
     'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
     'fangcun_search', 'fangcun_shape_ask', 'fangcun_shape_finalize', 'fangcun_tasks', 'fangcun_write',
   ],

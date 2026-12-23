@@ -38,14 +38,14 @@ const byName = (tools) => Object.fromEntries(tools.map((t) => [t.name, t]))
 test('① 造出真工具，定义字段齐全', () => {
   const { deps } = fakeDeps()
   const tools = buildTools(deps)
-  assert.equal(tools.length, 24)
+  assert.equal(tools.length, 25)
   const t = byName(tools)
   assert.deepEqual(Object.keys(t).sort(), [
     'fangcun_audit_observe',
     'fangcun_card', 'fangcun_context', 'fangcun_input_gate', 'fangcun_interrogation_answer', 'fangcun_interrogation_state', 'fangcun_log',
     'fangcun_logs', 'fangcun_memory_briefing', 'fangcun_memory_core',
     'fangcun_memory_organize', 'fangcun_memory_read', 'fangcun_memory_search', 'fangcun_memory_write',
-    'fangcun_project_memory',
+    'fangcun_project_memory', 'fangcun_qa_answer',
     // P24（2026-12-06）：问卷四口升为一等工具 + 观察事实口
     'fangcun_qn_bank_import', 'fangcun_qn_get', 'fangcun_qn_list', 'fangcun_qn_propose',
     'fangcun_search', 'fangcun_shape_ask', 'fangcun_shape_finalize', 'fangcun_tasks', 'fangcun_write',
