@@ -203,6 +203,7 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 注册状态进 `health.tools = { registered, names, error }`。
 
 **规划回合（2026-12-18 · v0.2 第二刀 A-2）**：`/fangcun-plan` 不再取旧 `planning_taskbook`；当前会话、`--new`、`--resume` 都先向方寸 `planning_round_open` 要回合，再把这一个回合交进 DSH。模型只能用 `fangcun_plan_state` 读、`fangcun_plan_submit` 提交；直接调方寸内部 `planning_*` MCP 口会被前闸拒。绑定写 `<数据根>/.dsh-chat/planning-sessions.json`，工具前闸与 turn-stopping 都按绑定和方寸当前状态判断；工具不会自己开/收/确认回合。
+⚠ **2026-12-23 旧规划命令退场**：插件不再注册 `/fangcun-plan` `/fangcun-plan-answer` `/fangcun-plan-confirm` `/fangcun-plan-resume` `/fangcun-plan-edit` `/fangcun-plan-export`；用户规划统一走方寸规划页「让 DSH 做规划」→ `fc-plan mode: chat` 派单。`fangcun_plan_state` / `fangcun_plan_submit`、`lib/planningRounds.js` 与旧 HTTP mode=plan/control 兼容路径暂留（未在本次删除），不要再把斜杠命令接回来。
 
 **自证**：同一条 `session/event` 订阅里，`tool/call` 且名字**以 `mcp__fangcun__` 或 `fangcun_` 开头**
 （两条路径都认，见事实 30）→ 追加 `$DSH_HOME/dsh-fangcun/tools.jsonl`
