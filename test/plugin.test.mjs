@@ -1541,9 +1541,11 @@ test('⑲c fc-plan mode:chat：开规划对话会话，读项目上下文；不�
       assert.match(prompt, /Agent Teams/)
       assert.match(prompt, /产品\/用户信号/)
       assert.match(prompt, /每一路必须说出它抓到的具体错/)
-      // 这里的 dataDir 是临时绝对路径（比仓路径长），保留 1500 的宽限；
-      // 固定短路径的紧上限 1350 由 test/chat.test.mjs 守。
-      assert.ok(prompt.length <= 1500, '规划对话 prompt 必须保持瘦身：' + prompt.length + ' 字')
+      // 这里的 dataDir 是临时绝对路径（比仓路径长），先把数据根路径折成占位符再数字数，
+      // 与 test/chat.test.mjs 的固定短路径紧上限 1350 对齐（字数守卫不该被用户目录长度影响）。
+      const dirFwd = dataDir.replace(/\\/g, '/')
+      const norm = prompt.split(dirFwd).join('<DATA>')
+      assert.ok(norm.length <= 1350, '规划对话 prompt 必须保持瘦身：' + norm.length + ' 字（原始 ' + prompt.length + ' 字）')
       assert.match(prompt, new RegExp('task-data/需求/demo\\.md'))
       assert.match(prompt, /只有两种合法形状/)
       assert.match(prompt, /现在不值得规划/)

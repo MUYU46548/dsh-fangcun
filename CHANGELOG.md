@@ -1,3 +1,8 @@
+# 0.8.1（2026-12-23）· 筹划会话修复收尾
+
+- 修复筹划工具 `fangcun_shape_ask` / `fangcun_shape_finalize` 取会话 id 时引用了不存在的 `sessionIdOfAgent`（未定义函数，真机筹划会话一开始就坏 / 卡死）：改用 `lib/scopes.js` 的 `sessionIdOf(exec.agent)`。
+- 规划对话 prompt 瘦身断言改为先把临时数据根路径折成占位符再数长度（临时目录路径长短不再让测试假红，与 `test/chat.test.mjs` 同一 1350 字上限）；`npm test` 289/0。
+
 # 0.8.0（2026-12-23）· 旧规划控制面物理退场
 
 - 删除 `lib/planningRounds.js` 与 `fangcun_plan_state` / `fangcun_plan_submit` 两个模型工具；工具面由 26 个减到 24 个。
