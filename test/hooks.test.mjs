@@ -302,3 +302,74 @@ test('⑧ 假 ctx：三个钩子真的按预期 deny / inject / steer', async ()
   ctl.dispose()
   try { fs.rmSync(tmp, { recursive: true, force: true }) } catch { /* noop */ }
 })
+
+test('⑥ 拷问 turn-stopping：已取消 / 完成 / 驳回的卡不再催 stale 回合（卡 0840a7c8）', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fc-iq-stop-'))
+  const repo = path.join(tmp, 'repo')
+  fs.mkdirSync(repo, { recursive: true })
+  fs.writeFileSync(path.join(tmp, 'registry.yaml'), [
+    'members: []',
+    'projects:',
+    '  - id: fangcun-base',
+    '    name: 方寸',
+    '    repo: ' + JSON.stringify(repo),
+  ].join('\n'), 'utf-8')
+
+  let cardStatus = '已取消'
+  const handlers = {}
+  const root = { on(name, fn) { handlers[name] = fn; return () => { delete handlers[name] } } }
+  const wrap = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
+  const fakeTool = async (name, args) => {
+    if (name === 'interrogation_round_state') {
+      return wrap({
+        ok: true, accepted: false, status: 'stale', round_id: 'r-stale',
+        questions: [{ id: 'q1', text: '证据口没核到', blocking: true }],
+      })
+    }
+    if (name === 'get_task') return wrap({ id: args && args.id, status: cardStatus })
+    return wrap({ ok: true })
+  }
+  const ctl = installSessionGate(root, { dataDir: tmp, callTool: fakeTool, log: () => {} })
+  const steered = []
+  const session = { id: 's-iq', header: { cwd: path.join(repo, 'sub') } }
+  const agent = { session, steer(m) { steered.push(m) } }
+  ctl.observe(session, { type: 'tool/call', data: { name: 'fangcun_context', turn: 1 } })
+  ctl.observe(session, { type: 'tool/call', data: { name: 'fangcun_memory_briefing', arguments: { project: 'fangcun-base' }, turn: 1 } })
+
+  // 被拷问闸拦一次 → pending 记下；随后卡已取消，收尾时不 steer
+  const deny1 = await handlers['tools/pre-execute']({
+    name: 'mcp__fangcun__move_status', agent,
+    arguments: { id: 'card-closed', status: '待验收' },
+  }, () => ({ kind: 'allow' }))
+  assert.equal(deny1.kind, 'deny')
+  await handlers['agent/turn-stopping']({ agent, turn: 5 })
+  assert.equal(steered.length, 0, '已取消卡的 stale 回合不许再发 steer')
+
+  // 对照：卡还在进行中 → 仍然催（不因新检查把正常催办吞掉）
+  cardStatus = '进行中'
+  const deny2 = await handlers['tools/pre-execute']({
+    name: 'mcp__fangcun__move_status', agent,
+    arguments: { id: 'card-open', status: '待验收' },
+  }, () => ({ kind: 'allow' }))
+  assert.equal(deny2.kind, 'deny')
+  await handlers['agent/turn-stopping']({ agent, turn: 6 })
+  assert.equal(steered.length, 1, '进行中的卡仍要催一次')
+  assert.match(String(steered[0].content[0].text || ''), /拷问|证据/)
+  await handlers['agent/turn-stopping']({ agent, turn: 7 })
+  assert.equal(steered.length, 1, '同一 round 只催一次')
+
+  // 终态三种（已取消 / 完成 / 驳回）都不催
+  for (const st of ['已取消', '完成', '驳回']) {
+    cardStatus = st
+    await handlers['tools/pre-execute']({
+      name: 'mcp__fangcun__move_status', agent,
+      arguments: { id: 'card-' + st, status: '待验收' },
+    }, () => ({ kind: 'allow' }))
+    const before = steered.length
+    await handlers['agent/turn-stopping']({ agent, turn: 8 })
+    assert.equal(steered.length, before, st + ' 卡不催')
+  }
+
+  ctl.dispose()
+  try { fs.rmSync(tmp, { recursive: true, force: true }) } catch { /* noop */ }
+})
