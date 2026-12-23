@@ -1,3 +1,9 @@
+# 0.8.0（2026-12-23）· 旧规划控制面物理退场
+
+- 删除 `lib/planningRounds.js` 与 `fangcun_plan_state` / `fangcun_plan_submit` 两个模型工具；工具面由 26 个减到 24 个。
+- 删除旧 HTTP / 派单 `mode: control`、`control-*.md` 续开路径、旧 `sessionGate` 规划前闸与 turn-stopping 催提交；规划改走「筹划」与 `mode: chat` 规划对话。
+- 保留《聊项目 / 规划 / 筹划》按钮、项目会话映射（`sessions.jsonl`）与方寸新规划页能力；`npm test` 289/0。
+
 # 变更记录
 
 ## 0.7.34（2026-12-23）· 拷问闸 stale 放行 + 用前检索工具 + DSH 0.3.0-rc.4 兼容登记

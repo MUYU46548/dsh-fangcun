@@ -16,7 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   appendDispatchAudit, checkDispatchLimits, canonicalDispatch, consumeDispatch, dispatchDirOf,
-  dispatchPrompt, listControlDispatches, listDispatches, parseDispatch, parsePlanMarker, projectRepoOf, readDispatchAudit,
+  dispatchPrompt, listDispatches, parseDispatch, parsePlanMarker, projectRepoOf, readDispatchAudit,
   readDispatchSecret, resolveDispatchSecret, signDispatch, verifyDispatchSignature,
 } from '../lib/dispatch.js'
 import { absoluteDirOf, resolveDispatchPreset } from '../lib/index.js'
@@ -303,33 +303,6 @@ test('⑫b 坏 focus（空 / 带 --> / 超长）一律回退全项目，不拿�
   }
 })
 
-test('⑫b2 fc-plan control 标记：方寸控制台按钮的“开始/继续”信号（resume + focus）', () => {
-  const body = [
-    '<!-- fc-plan v1',
-    'mode: control',
-    'resume: 1',
-    'planMode: targeted',
-    'focus: 先把按钮做出来',
-    '-->',
-    '',
-    '方寸规划控制面：用户点了按钮',
-  ].join('\n')
-  const m = parsePlanMarker(body)
-  assert.equal(m.present, true)
-  assert.equal(m.mode, 'control')
-  assert.equal(m.resume, true)
-  assert.equal(m.planMode, 'targeted')
-  assert.equal(m.focus, '先把按钮做出来')
-  assert.ok(!m.body.includes('fc-plan'))
-  const start = parsePlanMarker('<!-- fc-plan v1\nmode: control\nresume: 0\nfocus: \n-->\n正文')
-  assert.equal(start.mode, 'control')
-  assert.equal(start.resume, false)
-  assert.equal(start.planMode, undefined, '没写 planMode 的继续信号不强行改范围')
-  const bad = parsePlanMarker('<!-- fc-plan v1\nmode: control\nresume: 1\nfocus: a --> b\n-->\n正文')
-  assert.equal(bad.mode, 'control', '坏 focus 不清掉 mode：仍按控制面开回合')
-  assert.equal(bad.focus, '', '坏 focus 必须丢弃')
-})
-
 test('⑫b2b fc-plan chat 标记：方寸「让 DSH 做规划」按钮 —— mode=chat，focus 是用户想先问的那句话', () => {
   const body = [
     '<!-- fc-plan v1',
@@ -348,24 +321,6 @@ test('⑫b2b fc-plan chat 标记：方寸「让 DSH 做规划」按钮 —— mo
   const bad = parsePlanMarker('<!-- fc-plan v1\nmode: chat\nfocus: a --> b\n-->\n正文')
   assert.equal(bad.mode, 'chat', '坏 focus 不清掉 mode：仍开规划对话')
   assert.equal(bad.focus, '', '坏 focus 必须丢弃')
-})
-
-test('⑫b3 listControlDispatches：只认 control-*.md，且最新在前；目录不存在不报错', () => {
-  assert.deepEqual(listControlDispatches(''), [])
-  const dir = tmpData()
-  assert.deepEqual(listControlDispatches(dir), [])
-  const d = dispatchDirOf(dir)
-  fs.mkdirSync(d, { recursive: true })
-  const a = path.join(d, 'control-demo-20261219000000.md')
-  const b = path.join(d, 'control-demo-20261219000001.md')
-  const x = path.join(d, 'dispatch-demo-20261219000002.md')
-  fs.writeFileSync(a, 'a', 'utf-8')
-  fs.writeFileSync(b, 'b', 'utf-8')
-  fs.writeFileSync(x, 'x', 'utf-8')
-  const rows = listControlDispatches(dir)
-  assert.equal(rows.length, 2)
-  assert.ok(rows.every((r) => r.name.startsWith('control-')), '不许把普通派单当继续信号')
-  assert.ok(rows[0].mtime >= rows[1].mtime)
 })
 
 test('⑫c 老派单（没有 fc-plan 标记）仍按全项目默认话术跑，且新规矩必须写进去', () => {

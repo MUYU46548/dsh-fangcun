@@ -99,7 +99,7 @@ test('⑥ 深入拷问会话：标记、绑定与只读闸', () => {
     ['write', { file_path: 'a.ts' }], ['edit', { file_path: 'a.ts' }], ['apply_patch', { patch: 'x' }],
     ['fangcun_write', { action: 'move', id: 'c1', status: '待验收' }], ['move_status', { id: 'c1', status: '待验收' }],
     ['update_task', { id: 'c1', fields: { status: '待验收' } }], ['fangcun_interrogation_answer', { id: 'c1', answers: [] }],
-    ['fangcun_plan_submit', { summary: 'x' }], ['fangcun_qn_propose', { title: 't' }],
+    ['fangcun_qn_propose', { title: 't' }],
   ]) {
     assert.match(interrogatorDenyReason(tool, args), /只读|二次意见/, tool + ' 应被只读闸拒')
   }

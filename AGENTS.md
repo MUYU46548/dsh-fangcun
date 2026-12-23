@@ -156,8 +156,8 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 `context()` 放**一行现状**（`lib/status.js` 的内存快照，60 秒后台刷新；provider **绝不碰管道**）。
 
 **模型工具**（REV-014 ②，0.4.0 起；`fangcun_context` 0.5.0 起；日志三件套 0.6.6；
-`fangcun_search` 0.6.7；context 带固定记忆核心 0.7.2；记忆 6 口 0.7.10；规划回合 2 口 2026-12-18）：`apply()` 里 `root.get('tools')`（同样是 `get` 不是 `inject`，理由见事实 11）
-→ `register()` **二十五个**定义（`lib/tool.js`）→ 模型调到就开一条管道连接、用完即关。
+`fangcun_search` 0.6.7；context 带固定记忆核心 0.7.2；记忆 6 口 0.7.10；0.8.0 起旧规划回合 2 口已退场）：`apply()` 里 `root.get('tools')`（同样是 `get` 不是 `inject`，理由见事实 11）
+→ `register()` **二十四个**定义（`lib/tool.js`）→ 模型调到就开一条管道连接、用完即关。
 （2026-11-19 起 `fangcun_log_write` 已移除 —— 日志写口对 agent 关闭，见事实 57b。）
 
 | 工具 | 转发 | 说明 |
@@ -175,8 +175,6 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 | `fangcun_memory_briefing` | `memory_briefing` | 按项目开工简报（只读；带待复核标记） |
 | `fangcun_memory_organize` | `memory_organize` | 拿记忆整理包（只读；日志 + 已完成/驳回卡候选，≤24 条；不调模型不写盘） |
 | `fangcun_memory_write` | `memory_write` | 写一条记忆，**永远落待审批**（不能自批；审批在记忆页） |
-| `fangcun_plan_state` | `planning_session_get` | 读当前规划会话 / 回合（只读；仅限绑定到规划项目的 DSH 会话） |
-| `fangcun_plan_submit` | `planning_round_submit` | 提交当前打开中的规划回合；没回合、没绑定、读不到状态都拒（2026-12-18 第二刀 A-2） |
 | `fangcun_interrogation_state` | `interrogation_round_state` | 读一张卡的拷问回合与待答问题（只读；待验收硬闸） |
 | `fangcun_interrogation_answer` | `interrogation_answer_submit` | 提交拷问回答 + 可核证据；方寸核不到不放行（不能自批） |
 | `fangcun_shape_ask` | 插件本地筹划记录（不转发 MCP；不碰卡 / 问卷 / 决定） | 筹划会话里一次摆一问 + 2–4 个具体样子；只在该会话绑定筹划记录时可用（2026-12-22） |
@@ -202,8 +200,7 @@ electron-updater 目录 / 开始菜单与桌面快捷方式 / Program Files 与 
 输出一律**有界**（列表 30 条、正文 4000 字、决策 8 条、卡 12 张）并在超限时明说 —— 上下文是共用资源。
 注册状态进 `health.tools = { registered, names, error }`。
 
-**规划回合（2026-12-18 · v0.2 第二刀 A-2）**：`/fangcun-plan` 不再取旧 `planning_taskbook`；当前会话、`--new`、`--resume` 都先向方寸 `planning_round_open` 要回合，再把这一个回合交进 DSH。模型只能用 `fangcun_plan_state` 读、`fangcun_plan_submit` 提交；直接调方寸内部 `planning_*` MCP 口会被前闸拒。绑定写 `<数据根>/.dsh-chat/planning-sessions.json`，工具前闸与 turn-stopping 都按绑定和方寸当前状态判断；工具不会自己开/收/确认回合。
-⚠ **2026-12-23 旧规划命令退场**：插件不再注册 `/fangcun-plan` `/fangcun-plan-answer` `/fangcun-plan-confirm` `/fangcun-plan-resume` `/fangcun-plan-edit` `/fangcun-plan-export`；用户规划统一走方寸规划页「让 DSH 做规划」→ `fc-plan mode: chat` 派单。`fangcun_plan_state` / `fangcun_plan_submit`、`lib/planningRounds.js` 与旧 HTTP mode=plan/control 兼容路径暂留（未在本次删除），不要再把斜杠命令接回来。
+⚠ **2026-12-23 旧规划控制面物理退场（0.8.0）**：`/fangcun-plan*` 六个斜杠命令、`fangcun_plan_state` / `fangcun_plan_submit`、`lib/planningRounds.js`、旧 HTTP `mode: control` / `control-*.md` 续开路径、`sessionGate` 规划前闸与 turn-stopping 催提交已全部删除；规划统一走方寸规划页“让 DSH 做规划” → `fc-plan mode: chat`（或“筹划” → `mode: shape`）。不要再接回来。
 
 **自证**：同一条 `session/event` 订阅里，`tool/call` 且名字**以 `mcp__fangcun__` 或 `fangcun_` 开头**
 （两条路径都认，见事实 30）→ 追加 `$DSH_HOME/dsh-fangcun/tools.jsonl`
