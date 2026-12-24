@@ -1,3 +1,9 @@
+# 未发布（2026-12-24）· 约束注入按会话类型默认
+
+- 规则段注入按会话类型默认（问卷 `1223-约束注入与抄源一问` S1 选 A，不新增设置项）：方寸派单 / 方寸相关会话（会话 id 以 `fangcun-` 开头：派单、聊项目、规划、筹划、问答）注入完整规则段；普通会话只保留一行工具提示（`SHORT_RULES_TEXT`，不含开工 / 收工硬闸文案）。
+- `lib/prompt.js` 新增 `isFangcunSession` / `rulesTextForAssembly` / `SHORT_RULES_TEXT`；`registerPrompt` 的 section `text` 改为同步函数按装配上下文取文本（异常/无会话退回一行提示）。
+- 测试：`test/prompt.test.mjs` 新增 ②d 按会话类型断言；`test/plugin.test.mjs` ⑧ 改按方寸会话取完整规则；`npm test` 297 / 0。未升版本号、未打包。
+
 # 0.8.1（2026-12-23）· 筹划会话修复收尾
 
 - 修复筹划工具 `fangcun_shape_ask` / `fangcun_shape_finalize` 取会话 id 时引用了不存在的 `sessionIdOfAgent`（未定义函数，真机筹划会话一开始就坏 / 卡死）：改用 `lib/scopes.js` 的 `sessionIdOf(exec.agent)`。

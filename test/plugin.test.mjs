@@ -406,8 +406,12 @@ test('⑧ apply：注册规则段 + 一行现状，方寸工具调用落自证�
 
     assert.equal(sections.length, 1, '规则段必须注册')
     assert.equal(sections[0].name, 'dsh-fangcun:rules')
-    assert.match(sections[0].text, /开工第一件事/, '开工那一步必须点名 fangcun_context，不能含糊成"先查方寸"')
-    assert.match(sections[0].text, /fangcun_context/)
+    // 2026-12-23（问卷 S1=A）：规则段按会话类型选文本 —— 方寸会话拿完整规则段
+    const fullRules = sections[0].text({ session: { id: 'fangcun-dispatch-test' } })
+    assert.match(fullRules, /开工第一件事/, '开工那一步必须点名 fangcun_context，不能含糊成"先查方寸"')
+    assert.match(fullRules, /fangcun_context/)
+    assert.doesNotMatch(sections[0].text({ session: { id: 'ordinary-chat-1' } }), /开工第一件事/,
+      '普通会话不许注入完整规则段（只留工具提示一行）')
     // ⚠ 2026-12-07 改（memory-inject-off）：默认**不注册**记忆块。
     //   原因见 lib/index.js 的 memory-inject-off 注释：core.md 正文挂 context 时，
     //   DSH 逐字比对会反复 append（实测一个会话 27 份 / 112 KB），且内容是全局的

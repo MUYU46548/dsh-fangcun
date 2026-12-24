@@ -18,8 +18,8 @@ import {
 } from '../lib/status.js'
 import { ToolProof, isFangcunTool, MAX_PROOF_ROWS, proofPaths, FANGCUN_TOOL_PREFIX } from '../lib/proof.js'
 import {
-  RULES_TEXT, RULES_SECTION_NAME, STATUS_CONTEXT_NAME, MEMORY_CONTEXT_NAME,
-  RULES_ORDER, STATUS_ORDER, registerPrompt,
+  RULES_TEXT, SHORT_RULES_TEXT, RULES_SECTION_NAME, STATUS_CONTEXT_NAME, MEMORY_CONTEXT_NAME,
+  RULES_ORDER, STATUS_ORDER, registerPrompt, isFangcunSession, rulesTextForAssembly,
 } from '../lib/prompt.js'
 
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fc-prompt-'))
@@ -119,7 +119,9 @@ test('② registerPrompt：段 + 两块 context（现状 / 记忆）都注册，
   const contexts = calls.filter(([kind]) => kind === 'context').map(([, v]) => v)
   assert.equal(section.name, RULES_SECTION_NAME)
   assert.equal(section.order, RULES_ORDER)
-  assert.equal(section.text, RULES_TEXT, '规则段是静态文本，不掺动态数据（提示词缓存靠这个）')
+  assert.equal(typeof section.text, 'function', '规则段按会话类型选文本（2026-12-23 · 问卷 S1=A）')
+  assert.equal(section.text({ session: { id: 'fangcun-dispatch-test' } }), RULES_TEXT,
+    '方寸会话拿到静态完整规则段（不掺动态数据，提示词缓存靠这个）')
 
   assert.equal(contexts.length, 2, '现状 + 记忆，两块')
 
@@ -173,6 +175,42 @@ test('②c 记忆块为空时不许编、不许说"没有记忆"', () => {
   registerPrompt(sp, { line: () => 'x', memoryLine: () => '' })
   const memory = calls.find((c) => c.name === MEMORY_CONTEXT_NAME)
   assert.equal(memory.text(), '', '空就是空，不许编一句话')
+})
+
+test('②d 约束注入按会话类型默认（2026-12-23 · 问卷 S1=A）：方寸会话完整规则，普通会话只一行提示', () => {
+  // 用户 2026-12-21：「有时候只是闲聊或者问简单问题，也要被卡半小时，花一堆钱」。
+  // 拍板选 A：按会话类型默认，不新增设置项；方寸派单/方寸相关会话注入完整规则段，
+  // 普通会话只保留工具提示一行（不含开工/收工硬闸文案）。
+  for (const id of ['fangcun-dispatch-abc-123', 'fangcun-chat-x', 'fangcun-plan-x', 'fangcun-shape-x', 'fangcun-qa-x']) {
+    assert.equal(isFangcunSession({ session: { id } }), true, id + ' 是方寸会话')
+    assert.equal(rulesTextForAssembly({ session: { id } }), RULES_TEXT, id + ' 拿完整规则')
+  }
+  for (const ctx of [
+    { session: { id: 'chat-2026-abc' } },
+    { session: { id: '9f8e7d6c-1234-4abc-9def-0123456789ab' } },
+    { session: {} },
+    {},
+    null,
+  ]) {
+    assert.equal(isFangcunSession(ctx), false, '普通会话不命中')
+    assert.equal(rulesTextForAssembly(ctx), SHORT_RULES_TEXT, '普通会话只拿一行工具提示')
+  }
+  // 一行提示里要有工具名，但**不能**带完整规则段里的硬闸 / 纪律文案
+  assert.match(SHORT_RULES_TEXT, /fangcun_context/)
+  assert.match(SHORT_RULES_TEXT, /fangcun_tasks/)
+  assert.match(SHORT_RULES_TEXT, /闲聊/)
+  for (const banned of ['开工拷问', '待验收', '收工回写', '方寸硬闸', '方案拷问', '待审批', '用前检索', '开工第一件事']) {
+    assert.equal(SHORT_RULES_TEXT.includes(banned), false, '普通会话一行里不许出现硬闸文案：' + banned)
+  }
+  assert.ok(SHORT_RULES_TEXT.length < RULES_TEXT.length / 4, '一行提示要明显短于完整规则段')
+  // 装配函数崩了也不能把整轮提示词打挂：退回一行提示
+  const calls = []
+  const sp = {
+    section(input) { calls.push(input); return () => {} },
+    context() { return () => {} },
+  }
+  registerPrompt(sp, { line: () => 'x', rulesFor: () => { throw new Error('挂了') } })
+  assert.equal(calls[0].text({ session: { id: 'fangcun-dispatch-x' } }), SHORT_RULES_TEXT)
 })
 
 test('③ provider 抛错不能带崩整轮提示词装配', () => {
