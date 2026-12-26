@@ -1,3 +1,9 @@
+# 0.8.4（2026-12-26）· 筹划会话续开 + 同筹划再次派单复用原会话
+
+- 筹划 / 规划冷会话恢复补齐当前模型 `agentOptions` 与会话预设 `setup`（`resumeAgentWithSetup`），修复 DSH 重启或会话冷却后点选项叫不醒、没有可用工具的问题。
+- 同一筹划再次派单不再新建 DSH 会话：`openShapeSession` 发现已有绑定（`shapeBindingOfRecord` / `sessionId`）时 `agents.resume` 续开原会话，只投一条接力提示；`followup` 后尝试 `sessions.flush`。
+- `resumeProjectSession` / `deliverShapeFollowup` 共用恢复函数；用例 ㉒ 断言第二次派单 `created` 仍为 1 且恢复参数带模型与预设，`npm test` 297 / 0。
+
 # 0.8.3（2026-12-26）· 修复 DSH 0.3.0-rc.5 工具 schema 被批量拒注册
 
 - 修 `fangcun_qn_get` 参数 schema：去掉宿主子集校验不接受的 `minimum` / `maximum`（越界在 execute 里照旧钳到 0..200）；否则 DSH 0.3.0-rc.5 会整批拒绝注册所有 fangcun 工具。
