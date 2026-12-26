@@ -84,7 +84,7 @@ test('① 规则段钉住四个触发点（⑦开工第一件事 / ⑧收工回�
   assert.match(RULES_TEXT, /不要手改 `task-data\/`/)
 })
 
-test('①b 记忆规则：工具名真实存在、写口只说待审批、收尾自检有整理包入口', () => {
+test('①b 记忆规则：工具名真实存在、写口只说待审批、触发白名单与旧“收尾自检”说法已消失', () => {
   // 2026-11-25（P16.1/P16.2）：提示词点名的记忆工具必须和工具面一致 ——
   // 0.7.8 的病根就是「教了 memory_search、工具面没有」，模型只能空转。
   for (const name of [
@@ -97,7 +97,13 @@ test('①b 记忆规则：工具名真实存在、写口只说待审批、收尾
   }
   assert.match(RULES_TEXT, /待审批/, '写口必须说清永远落待审批')
   assert.match(RULES_TEXT, /不能自批/, '要显式禁止自批')
-  assert.match(RULES_TEXT, /收尾自检/, '要有收尾自检（会话结束前的自动提案规则）')
+  assert.match(RULES_TEXT, /触发白名单/, '触发必须改成事件白名单')
+  assert.match(RULES_TEXT, /事故 \/ 被驳回/, '白名单要列出六类痛点事件')
+  assert.match(RULES_TEXT, /没有事件就答“没有事件，不记”/, '没有痛点事件时不许催记')
+  assert.match(RULES_TEXT, /why/, '候选必须填 why（为什么值得记）')
+  assert.doesNotMatch(RULES_TEXT, /收尾自检/, '旧的每轮收尾自检说法必须消失')
+  assert.doesNotMatch(RULES_TEXT, /一件活做完[^\\n]*值得进记忆/, '不许每轮收尾催交记忆')
+  assert.doesNotMatch(RULES_TEXT, /这轮有没有值得进记忆/, '旧的收尾追问必须消失')
   assert.doesNotMatch(RULES_TEXT, /(?<!fangcun_)memory_(search|read|write|organize)/, '不许出现裸的 MCP 名')
 })
 

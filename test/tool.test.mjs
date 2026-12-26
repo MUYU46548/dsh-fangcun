@@ -232,30 +232,32 @@ test('②c search 自动带 file 作用域（P16.3 自动绑定）', async () =>
 test('③ writeCallOf：参数不全就抛，绝不猜；只放模型真给了的字段', () => {
   // create 必须有 title
   assert.throws(() => writeCallOf({ action: 'create' }), /title/)
-  assert.deepEqual(writeCallOf({ action: 'create', title: '新卡' }), {
-    tool: 'create_task', args: { title: '新卡' },
+  // 2026-12-25（筹划 sh-20261223-20lqur）：create 必答 waiting_on（在等谁，可为“无”）。
+  assert.throws(() => writeCallOf({ action: 'create', title: '新卡' }), /在等谁/)
+  assert.deepEqual(writeCallOf({ action: 'create', title: '新卡', waiting_on: '无' }), {
+    tool: 'create_task', args: { title: '新卡', waiting_on: '无' },
   })
   // 全字段都带上
   const full = writeCallOf({
-    action: 'create', title: 'T', project: 'p', body: 'B', priority: '高', tags: ['a', 'b'],
+    action: 'create', title: 'T', waiting_on: '无', project: 'p', body: 'B', priority: '高', tags: ['a', 'b'],
   })
-  assert.deepEqual(full.args, { title: 'T', project: 'p', body: 'B', priority: '高', tags: ['a', 'b'] })
+  assert.deepEqual(full.args, { title: 'T', waiting_on: '无', project: 'p', body: 'B', priority: '高', tags: ['a', 'b'] })
 
   // ⚠ 2026-11-17 真机抓到的 bug：上面这条「全字段」断言**自己就漏了 status**，
   //   于是代码也漏了 —— 两边一起错，测试是绿的。症状：模型传 status:'草稿'，
   //   插件静默忽略 → 方寸落成默认的「待办」（那是要过进队列闸的正式状态，草稿不是）。
   //   ⭐ 教训：「全字段」这类断言必须**对着参数声明逐字段数**，不能凭记忆列。
   assert.deepEqual(
-    writeCallOf({ action: 'create', title: 'T', status: '草稿' }),
-    { tool: 'create_task', args: { title: 'T', status: '草稿' } },
+    writeCallOf({ action: 'create', title: 'T', waiting_on: '无', status: '草稿' }),
+    { tool: 'create_task', args: { title: 'T', waiting_on: '无', status: '草稿' } },
     'create 必须转发 status（否则静默落成默认值「待办」）',
   )
   // 空 status = 没给，不许写进去凭空造一个
-  assert.deepEqual(writeCallOf({ action: 'create', title: 'T', status: '   ' }),
-    { tool: 'create_task', args: { title: 'T' } })
+  assert.deepEqual(writeCallOf({ action: 'create', title: 'T', waiting_on: '无', status: '   ' }),
+    { tool: 'create_task', args: { title: 'T', waiting_on: '无' } })
   // 创建时也不许直接落成终态 —— 与 move 同一道锁
   for (const s of ['完成', '驳回']) {
-    assert.throws(() => writeCallOf({ action: 'create', title: 'T', status: s }), /签字|验收/,
+    assert.throws(() => writeCallOf({ action: 'create', title: 'T', waiting_on: '无', status: s }), /签字|验收/,
       `create 不许直接把状态设成「${s}」`)
   }
 
@@ -280,8 +282,8 @@ test('③ writeCallOf：参数不全就抛，绝不猜；只放模型真给了�
 
   // 2026-11-26：定向规划的备忘靠 `type: plan-memo` 认，create/update 都必须转发
   assert.deepEqual(
-    writeCallOf({ action: 'create', title: '[规划·定向] p · x · 2026-11-26', type: 'plan-memo', tags: ['规划备忘'] }),
-    { tool: 'create_task', args: { title: '[规划·定向] p · x · 2026-11-26', type: 'plan-memo', tags: ['规划备忘'] } },
+    writeCallOf({ action: 'create', title: '[规划·定向] p · x · 2026-11-26', waiting_on: '无', type: 'plan-memo', tags: ['规划备忘'] }),
+    { tool: 'create_task', args: { title: '[规划·定向] p · x · 2026-11-26', waiting_on: '无', type: 'plan-memo', tags: ['规划备忘'] } },
     'create 必须转发 type（否则备忘被当普通任务，进任务列表）',
   )
   assert.deepEqual(writeCallOf({ action: 'update', id: 'c1', type: 'plan-memo' }), {
@@ -432,11 +434,11 @@ test('⑤ 工具真发对参数：list_tasks 带 view/project/status，create �
   })
 
   const w = await t.fangcun_write.execute({
-    action: 'create', title: 'T', project: 'p', body: 'B', priority: '中', tags: ['x'],
+    action: 'create', title: 'T', waiting_on: '无', project: 'p', body: 'B', priority: '中', tags: ['x'],
   })
   assert.equal(w.ok, true)
   assert.equal(calls[1].name, 'create_task')
-  assert.deepEqual(calls[1].args, { title: 'T', project: 'p', body: 'B', priority: '中', tags: ['x'] })
+  assert.deepEqual(calls[1].args, { title: 'T', waiting_on: '无', project: 'p', body: 'B', priority: '中', tags: ['x'] })
 })
 
 test('⑦ fangcun_context：一屏说完「项目要变成什么 + 定过什么 + 手上还有什么 + 踩过什么坑 + 上次做到哪」', async () => {
