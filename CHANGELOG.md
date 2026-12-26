@@ -1,3 +1,9 @@
+# 0.8.3（2026-12-26）· 修复 DSH 0.3.0-rc.5 工具 schema 被批量拒注册
+
+- 修 `fangcun_qn_get` 参数 schema：去掉宿主子集校验不接受的 `minimum` / `maximum`（越界在 execute 里照旧钳到 0..200）；否则 DSH 0.3.0-rc.5 会整批拒绝注册所有 fangcun 工具。
+- `scripts/check-packed-schema.mjs` 跟随 DSH 0.3.0-rc.5：从 `@deepseek-ai/dsh-tools/lib/index.js` 导入 `assertSupportedJsonSchema`（兼容旧 `lib/types/json-schema.js`）；发布包 25 个工具全部通过宿主真校验器。
+- `dsh.compatibility.dshReleases` 补记 `0.3.0-rc.5: compatible`；`npm test` 297 / 0。
+
 # 0.8.2（2026-12-26）· 约束注入按会话类型默认 + 记忆写前硬闸对齐 + 创建必答 waiting_on
 
 - 规则段注入按会话类型默认（2026-12-23 约束注入问卷 S1 选 A，不新增设置项）：方寸派单 / 方寸相关会话（会话 id 以 `fangcun-` 开头：派单、聊项目、规划、筹划、问答）注入完整规则段；普通会话只保留一行工具提示（`SHORT_RULES_TEXT`，不含开工 / 收工硬闸文案）。

@@ -76,10 +76,14 @@ function unpackHost(asar) {
   }
   walk(hdr, '')
 
+  // 2026-12-26（DSH 0.3.0-rc.5）：原 lib/types/json-schema.js 已不存在，
+  // 宿主校验器改由 @deepseek-ai/dsh-tools 的 lib/index.js 导出 assertSupportedJsonSchema。
+  const newEntry = path.join(tmp, 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
+  const oldEntry = path.join(tmp, 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'types', 'json-schema.js')
   return {
     tmp,
     count,
-    jsonSchema: path.join(tmp, 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'types', 'json-schema.js'),
+    jsonSchema: fs.existsSync(newEntry) ? newEntry : oldEntry,
   }
 }
 
