@@ -1229,6 +1229,9 @@ test('㉑ 筹划面板后端：状态 / 点选与否定 / 唤醒同一个会话 
     assert.equal(followups[0].role, 'user')
     assert.equal(resumed.length, 1, '冷会话用宿主 resume 续上')
     assert.equal(resumed[0].resumeSessionId, 'sess-shape-api')
+    assert.equal(resumed[0].agentOptions?.provider, 'p', '续开也要带当前模型，不能空手恢复')
+    assert.equal(resumed[0].agentOptions?.model, 'm')
+    assert.equal(typeof resumed[0].setup, 'function', '续开也要装配预设，否则恢复后没有可用工具')
 
     r = await call(getReq())
     assert.equal(r.json.question, null)
@@ -1283,6 +1286,7 @@ test('㉒ fc-plan mode:shape：按筹划记录开筹划会话，不读项目上�
   }, recordId)
   writeShapeRecord(dataDir, rec)
   const created = []
+  const resumed = []
   const followups = []
   const fakeRoot = {
     effect(fn) { fn() },
@@ -1312,7 +1316,14 @@ test('㉒ fc-plan mode:shape：按筹划记录开筹划会话，不读项目上�
             return { agent }
           },
           get: () => undefined,
-          resume: async () => { throw new Error('本测试不需要 resume') },
+          resume: async (opts) => {
+            resumed.push(opts)
+            const agent = {
+              session: { id: opts.resumeSessionId },
+              followup: (m) => { followups.push(m) },
+            }
+            return { agent }
+          },
         }
       }
       if (name === 'agentPresets') return { defaultId: 'standard', mount: async () => {} }
@@ -1382,6 +1393,37 @@ test('㉒ fc-plan mode:shape：按筹划记录开筹划会话，不读项目上�
     const saved = readShapeRecord(dataDir, recordId)
     assert.equal(saved.record.status, 'talking', '会话打开后筹划记录从草稿变成已发起')
     assert.equal(saved.record.sessionId, created[0].sessionId)
+
+    // 同一间筹划再次派单（例如想法页点“继续”）：必须续开原会话，不再新建
+    const at2 = '2026-12-22T03:01:00.000Z'
+    const nonce2 = 'f'.repeat(32)
+    const sig2 = signDispatch(secret, {
+      source: 'gui', project: recordId, at: at2, kind: 'plan',
+      nonce: nonce2, chars: body.length, missing: [], body,
+    })
+    const file2 = `dispatch-${recordId}-20261222030100.md`
+    fs.writeFileSync(path.join(dir, file2), [
+      '<!-- fangcun-dispatch v1',
+      `project: ${recordId}`,
+      `at: ${at2}`,
+      'kind: plan',
+      'source: gui',
+      `nonce: ${nonce2}`,
+      `sig: ${sig2}`,
+      `chars: ${body.length}`,
+      '-->',
+      '',
+      body,
+    ].join('\n'), 'utf-8')
+    assert.ok(await wait(() => followups.length >= 2, 10000), '再次派单应把接力消息投进原筹划会话')
+    assert.equal(created.length, 1, '同一筹划再次派单不新建会话')
+    assert.equal(resumed.length, 1, '冷恢复走 agents.resume')
+    assert.equal(resumed[0].resumeSessionId, created[0].sessionId)
+    assert.equal(resumed[0].agentOptions?.provider, 'p', '续开带当前模型')
+    assert.equal(resumed[0].agentOptions?.model, 'm')
+    assert.equal(typeof resumed[0].setup, 'function', '续开按会话装配预设')
+    assert.match(String(followups[1].content[0].text || ''), /接上一轮继续/, '再次派单只发接力提示，不从头重问')
+    assert.ok(await wait(() => !fs.existsSync(path.join(dir, file2))), '第二次派单成功后也要删派单文件')
   } finally {
     for (const [k, v] of Object.entries(prevEnv)) {
       if (v === undefined) delete process.env[k]
