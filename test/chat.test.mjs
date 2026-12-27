@@ -95,8 +95,16 @@ test('规划对话 prompt 要叠加现有零件 + 硬输出标准 + 专家团（
   assert.match(text, /不加人、不加轮/)
   // 硬输出标准：只有 A / B 两种合法形状，禁止复述台账与工程内部问题
   assert.match(text, /只有两种合法形状/)
-  assert.match(text, /1–3 条可执行方向/)
+  assert.match(text, /2–3 条可执行方向/)
   assert.match(text, /现在不值得规划/)
+  assert.match(text, /先给判断/)
+  assert.match(text, /先做功课/)
+  assert.match(text, /诊断只是第一步/)
+  assert.match(text, /性能、存档体积/)
+  assert.match(text, /拿什么当基线/)
+  assert.match(text, /去量差距/)
+  assert.match(text, /验收不能只写“有报告\/有指标\/用户确认”/)
+  assert.match(text, /落卡前必须已有上面的判断\+方向\+代价\+验收/)
   assert.match(text, /替哪个决定服务/)
   assert.match(text, /什么算更好（基线\/指标\/判据）/)
   assert.match(text, /禁止：复述未结卡清单/)
@@ -122,8 +130,16 @@ test('规划对话 prompt 瘦身（2026-12-20 用户：提示词臃肿）：短�
   assert.ok(text.length <= 1350, '规划对话 prompt 必须保持瘦身：' + text.length + ' 字')
   const HARD = [
     /只有两种合法形状/,
-    /1–3 条可执行方向/,
+    /先给判断/,
+    /2–3 条可执行方向/,
     /现在不值得规划/,
+    /先做功课/,
+    /诊断只是第一步/,
+    /性能、存档体积/,
+    /拿什么当基线/,
+    /去量差距/,
+    /验收不能只写“有报告\/有指标\/用户确认”/,
+    /落卡前必须已有上面的判断\+方向\+代价\+验收/,
     /复述未结卡清单/,
     /工程内部的事（重启 DSH/,
     /一次只问一个真正需要用户决定的产品取舍/,
