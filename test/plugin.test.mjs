@@ -626,6 +626,206 @@ test('⑩ 派单消费：真的投给 Agent（followup），不是往会话日�
   }
 })
 
+test('⑩-c 无项目派单：落到 DSH 默认工作区，不是 _no-cwd', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-nowork-'))
+  const dataDir = path.join(home, 'fangcun')
+  const prevHome = process.env.DSH_HOME
+  const prevData = process.env.FANGCUN_DATA_DIR
+  const prevPipe = process.env.FANGCUN_MCP_PIPE
+  const prevSecret = process.env.FC_DISPATCH_SECRET_PATH
+  process.env.DSH_HOME = home
+  process.env.FANGCUN_DATA_DIR = dataDir
+  process.env.FANGCUN_MCP_PIPE = `\\\\.\\pipe\\dsh-fangcun-nowork-${process.pid}-${Date.now()}`
+  const secret = 'c'.repeat(64)
+  const secretPath = path.join(home, 'dispatch-secret')
+  fs.writeFileSync(secretPath, secret + '\n', 'utf-8')
+  process.env.FC_DISPATCH_SECRET_PATH = secretPath
+
+  const created = []
+  const attached = []
+  const defaultDir = 'C:\\Users\\demo\\Documents\\deepseek-harness\\default-workspace'
+  const fakeWs = {
+    sessionIds: [],
+    async attachSession(id) { attached.push(id); if (!fakeWs.sessionIds.includes(id)) fakeWs.sessionIds.push(id) },
+  }
+  const dispatchDir = path.join(dataDir, '.dispatch-dsh')
+  fs.mkdirSync(dispatchDir, { recursive: true })
+  fs.writeFileSync(path.join(dispatchDir, 'dispatch-settings.json'),
+    JSON.stringify({ enabled: true, cooldownSec: 0, dailyCap: 0, concurrency: 1 }, null, 2), 'utf-8')
+  fs.writeFileSync(path.join(dataDir, 'registry.yaml'), 'projects: []\n', 'utf-8')
+  const body = '# 无项目开工\n按筹划说明推进。'
+  const nonce = 'c'.repeat(32)
+  const at = '2026-12-27T08:16:09.000Z'
+  const sig = signDispatch(secret, {
+    source: 'gui', project: '无项目', at, kind: 'work', nonce,
+    chars: body.length, missing: [], body,
+  })
+  const dispatchFile = path.join(dispatchDir, 'dispatch-无项目-20261227081609.md')
+  fs.writeFileSync(dispatchFile, [
+    '<!-- fangcun-dispatch v1',
+    'project: 无项目',
+    'at: ' + at,
+    'kind: work',
+    'source: gui',
+    'nonce: ' + nonce,
+    'sig: ' + sig,
+    'chars: ' + body.length,
+    '-->',
+    '',
+    body,
+  ].join('\n'), 'utf-8')
+
+  try {
+    const handled = new Promise((resolve) => {
+      mod.default.apply({
+        on() { return () => {} },
+        effect(fn) { fn() },
+        inject(_l, cb) { cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } }) },
+        get(name) {
+          if (name === 'agents') {
+            return {
+              async create(opts) {
+                created.push(opts)
+                if (typeof opts.setup === 'function') await opts.setup({ stub: 'agentCtx' })
+                const session = { header: { cwd: opts && opts.meta && opts.meta.cwd }, append() {} }
+                const agent = {
+                  id: opts.sessionId,
+                  session,
+                  followup() { resolve() },
+                }
+                return { agent, dispose: async () => {} }
+              },
+            }
+          }
+          if (name === 'sessionTitle') return { rename: () => {} }
+          if (name === 'sessions') return { flush: async () => true }
+          if (name === 'agentDefaultModel') {
+            return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1', reasoningEffort: 'medium' }) }
+          }
+          if (name === 'agentPresets') {
+            return { resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) }
+          }
+          if (name === 'workspaceRegistry') {
+            return {
+              list: () => [{ title: 'default-workspace', defaultEnvironmentId: 'env-default' }],
+              environments: { mainDirectory: (id) => (id === 'env-default' ? defaultDir : '') },
+              resolveByPath: async (p) => (String(p).toLowerCase() === defaultDir.toLowerCase() ? fakeWs : undefined),
+            }
+          }
+          return undefined
+        },
+      })
+    })
+    await Promise.race([handled, new Promise((r) => setTimeout(r, 3000))])
+    for (let i = 0; i < 40 && attached.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    assert.equal(created.length, 1, '应建一个会话')
+    assert.equal(String(created[0].meta.cwd).toLowerCase(), defaultDir.toLowerCase(),
+      '无项目派单必须落 DSH 默认工作区，不许漏 cwd 落进 _no-cwd')
+    assert.equal(attached.length, 1, '建完要挂进默认工作区可见列表')
+    assert.equal(attached[0], created[0].sessionId)
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+    if (prevData === undefined) delete process.env.FANGCUN_DATA_DIR
+    else process.env.FANGCUN_DATA_DIR = prevData
+    if (prevPipe === undefined) delete process.env.FANGCUN_MCP_PIPE
+    else process.env.FANGCUN_MCP_PIPE = prevPipe
+    if (prevSecret === undefined) delete process.env.FC_DISPATCH_SECRET_PATH
+    else process.env.FC_DISPATCH_SECRET_PATH = prevSecret
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('⑩-d 无项目且没有 DSH 默认工作区：拒单，不建幽灵会话', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fangcun-nowork2-'))
+  const dataDir = path.join(home, 'fangcun')
+  const prevHome = process.env.DSH_HOME
+  const prevData = process.env.FANGCUN_DATA_DIR
+  const prevPipe = process.env.FANGCUN_MCP_PIPE
+  const prevSecret = process.env.FC_DISPATCH_SECRET_PATH
+  process.env.DSH_HOME = home
+  process.env.FANGCUN_DATA_DIR = dataDir
+  process.env.FANGCUN_MCP_PIPE = `\\\\.\\pipe\\dsh-fangcun-nowork2-${process.pid}-${Date.now()}`
+  const secret = 'd'.repeat(64)
+  const secretPath = path.join(home, 'dispatch-secret')
+  fs.writeFileSync(secretPath, secret + '\n', 'utf-8')
+  process.env.FC_DISPATCH_SECRET_PATH = secretPath
+
+  const created = []
+  const dispatchDir = path.join(dataDir, '.dispatch-dsh')
+  fs.mkdirSync(dispatchDir, { recursive: true })
+  fs.writeFileSync(path.join(dispatchDir, 'dispatch-settings.json'),
+    JSON.stringify({ enabled: true, cooldownSec: 0, dailyCap: 0, concurrency: 1 }, null, 2), 'utf-8')
+  fs.writeFileSync(path.join(dataDir, 'registry.yaml'), 'projects: []\n', 'utf-8')
+  const body = '# 无项目开工\n按筹划说明推进。'
+  const nonce = 'd'.repeat(32)
+  const at = '2026-12-27T08:16:09.000Z'
+  const sig = signDispatch(secret, {
+    source: 'gui', project: '无项目', at, kind: 'work', nonce,
+    chars: body.length, missing: [], body,
+  })
+  const dispatchFile = path.join(dispatchDir, 'dispatch-无项目-20261227081609.md')
+  fs.writeFileSync(dispatchFile, [
+    '<!-- fangcun-dispatch v1',
+    'project: 无项目',
+    'at: ' + at,
+    'kind: work',
+    'source: gui',
+    'nonce: ' + nonce,
+    'sig: ' + sig,
+    'chars: ' + body.length,
+    '-->',
+    '',
+    body,
+  ].join('\n'), 'utf-8')
+
+  try {
+    mod.default.apply({
+      on() { return () => {} },
+      effect(fn) { fn() },
+      inject(_l, cb) { cb({ webServer: { register: () => () => {} }, effect: (fn) => { fn() } }) },
+      get(name) {
+        if (name === 'agents') {
+          return { async create(opts) { created.push(opts); return { agent: { id: opts.sessionId, session: {} } } } }
+        }
+        if (name === 'sessionTitle') return { rename: () => {} }
+        if (name === 'sessions') return { flush: async () => true }
+        if (name === 'agentDefaultModel') {
+          return { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-v4.1' }) }
+        }
+        if (name === 'agentPresets') {
+          return { resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) }
+        }
+        if (name === 'workspaceRegistry') {
+          return { list: () => [], environments: { mainDirectory: () => '' }, resolveByPath: async () => undefined }
+        }
+        return undefined
+      },
+    })
+    for (let i = 0; i < 40; i++) {
+      if (!fs.existsSync(dispatchFile)) break
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    assert.equal(created.length, 0, '找不到默认工作区就不许建会话（不能造 _no-cwd 幽灵）')
+    assert.equal(fs.existsSync(dispatchFile), false, '拒单后必须把文件移出队列，不能每 8 秒重试')
+    const audit = fs.readFileSync(path.join(dispatchDir, 'audit.jsonl'), 'utf-8')
+    assert.match(audit, /"reason":"open-failed"/)
+    assert.match(audit, /默认工作区/)
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+    if (prevData === undefined) delete process.env.FANGCUN_DATA_DIR
+    else process.env.FANGCUN_DATA_DIR = prevData
+    if (prevPipe === undefined) delete process.env.FANGCUN_MCP_PIPE
+    else process.env.FANGCUN_MCP_PIPE = prevPipe
+    if (prevSecret === undefined) delete process.env.FC_DISPATCH_SECRET_PATH
+    else process.env.FC_DISPATCH_SECRET_PATH = prevSecret
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('⑩-qa 问答派单：开后台答题会话（cwd=项目仓库、prompt 带问题与 fangcun_qa_answer）并写绑定', async () => {
   // 2026-12-23：项目问答的重头在插件消费 mode:qa 派单 → 开一个后台会话读真实仓库。
   // 这里用假宿主钉住：拿到对的 cwd、prompt 里带问题与写回工具、会话绑定落盘、派单消费掉。

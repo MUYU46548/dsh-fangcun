@@ -10,6 +10,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   ensureSessionVisible,
+  defaultWorkspaceCwd,
   trackSessionVisibility,
   forgetSessionVisibility,
   watchedVisibilityCount,
@@ -146,4 +147,49 @@ test('trackSessionVisibility：空 id 或空 cwd 不记', () => {
   trackSessionVisibility('', CWD)
   trackSessionVisibility('s-x', '')
   assert.equal(watchedVisibilityCount(), before)
+})
+
+test('defaultWorkspaceCwd：只认 DSH 默认工作区，不拿项目工作区充数', () => {
+  const root = {
+    get(name) {
+      if (name !== 'workspaceRegistry') return undefined
+      return {
+        list: () => [
+          { title: '绒花墨坊', defaultEnvironmentId: 'e1' },
+          { title: 'default-workspace', defaultEnvironmentId: 'e2' },
+        ],
+        environments: {
+          mainDirectory: (id) => (id === 'e2'
+            ? 'C:/Users/demo/Documents/deepseek-harness/default-workspace'
+            : 'E:/CODE/CangKu/ronghuamofang'),
+        },
+      }
+    },
+  }
+  assert.equal(
+    defaultWorkspaceCwd(root).replace(/\//g, '\\'),
+    'C:\\Users\\demo\\Documents\\deepseek-harness\\default-workspace')
+})
+
+test('defaultWorkspaceCwd：标题被本地化时按路径仍能认出默认工作区', () => {
+  const root = {
+    get: () => ({
+      list: () => [{ title: '默认工作区', defaultEnvironmentId: 'e1' }],
+      environments: { mainDirectory: () => 'C:\\Users\\demo\\Documents\\deepseek-harness\\default-workspace' },
+    }),
+  }
+  assert.match(defaultWorkspaceCwd(root), /deepseek-harness[\\/]default-workspace$/i)
+})
+
+test('defaultWorkspaceCwd：没有默认工作区返回空串（不退回 _no-cwd）', () => {
+  assert.equal(defaultWorkspaceCwd({}), '')
+  assert.equal(defaultWorkspaceCwd({
+    get: () => ({
+      list: () => [{ title: '绒花墨坊', defaultEnvironmentId: 'e1' }],
+      environments: { mainDirectory: () => 'E:/CODE/CangKu/ronghuamofang' },
+    }),
+  }), '')
+  assert.equal(defaultWorkspaceCwd({
+    get: () => ({ list: () => [{ title: 'default-workspace', defaultEnvironmentId: 'e2' }] }),
+  }), '')
 })

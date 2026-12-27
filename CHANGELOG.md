@@ -1,3 +1,9 @@
+# 0.8.6（2026-12-27）· 无项目派单不再落 `_no-cwd` 幽灵会话
+
+- 修复真实事故（`log_20261227081609_bde3c6` / 会话 `fangcun-dispatch-my5kqnvw-v9a2jxg4`）：筹划未挂项目时，插件以前不传 `cwd`，DSH 把会话落在 `sessions/_no-cwd/`；左侧任何工作区都看不到，历史加载还会报 `session/not-found`。
+- 未挂项目的派单先把 DSH 默认工作区（`workspaceRegistry` 里的 `default-workspace`）设为 `cwd`；找不到默认工作区就拒单（`fatal`，不建会话、不留重试文件），不再拿 `_no-cwd` 冒充“默认工作区”。
+- 新增 `defaultWorkspaceCwd` 与两组用例：有默认工作区时 `agents.create.meta.cwd` = 默认工作区并挂进可见列表；无默认工作区时拒单。`npm test` 304 / 0。
+
 # 0.8.5（2026-12-27）· 兼容登记 DSH 0.4.0-rc.1 + 筹划简报与判否锁
 
 - `dsh.compatibility.dshReleases` 补记 `0.4.0-rc.1: compatible`（`engines.dsh` 仍只有下限，不设上界）；在真机 DSH 0.4.0-rc.1 上复核插件加载、`fangcun_*` 工具、派单开会话与筹划 `fangcun_shape_ask` 可用，未发现接口失败点。
