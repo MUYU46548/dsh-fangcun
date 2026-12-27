@@ -9,6 +9,7 @@ import {
   attachShapeSession,
   finalizeShape,
   normalizeShapeRecord,
+  readShapeRecord,
   shapeBindingOfRecord,
   shapeBindingOfSession,
   shapeToolDenied,
@@ -60,6 +61,11 @@ function fullFinal() {
       scope: [{ item: '进度屏', do: '一屏看阶段与卡点', dont: '排班、成本', later: '多人协作', why: '先解决看不全' }],
       decisions: [{ question: '先给谁用？', chosen: '项目经理', rejected: '班组长', why: '先解决看不全' }],
     },
+    brief: [
+      '- 目标与交付物：一屏看清三个工程的进度与卡点，交付一个本地网页。',
+      '- 硬边界：不排班、不算成本、不自动改状态；空数据写“还没有工程”。',
+      '- 已定技术约束：本地网页双击开，先不装依赖、不连服务器；不做桌面壳。',
+    ].join('\n'),
     open: ['要不要导出 Excel？'],
   }
 }
@@ -187,6 +193,18 @@ test('⑤ 用户点了“行了”才出稿；出稿只到“待签收”，不�
   assert.equal(missingTech.ok, false)
   assert.match(missingTech.error, /tech/)
 
+  const withoutBrief = fullFinal()
+  delete withoutBrief.brief
+  const missingBrief = finalizeShape(dir, 'sess-1', withoutBrief)
+  assert.equal(missingBrief.ok, false)
+  assert.match(missingBrief.error, /开工简报/)
+
+  const tooLongBrief = fullFinal()
+  tooLongBrief.brief = '字'.repeat(801)
+  const longBrief = finalizeShape(dir, 'sess-1', tooLongBrief)
+  assert.equal(longBrief.ok, false)
+  assert.match(longBrief.error, /太长/)
+
   const done = applyShapeAnswer(dir, 'sess-1', { action: 'done' })
   assert.equal(done.ok, true)
   assert.equal(done.wake, true)
@@ -199,11 +217,28 @@ test('⑤ 用户点了“行了”才出稿；出稿只到“待签收”，不�
   const rec = JSON.parse(fs.readFileSync(shapeRecordPath(dir, 'sh-test-1'), 'utf8'))
   assert.equal(rec.status, 'ready')
   assert.equal(rec.doc.tech, '先做本地网页；否掉桌面壳')
+  assert.match(rec.brief, /目标与交付物/)
+  assert.ok(Array.from(rec.brief).length <= 800, '开工简报不超过 800 字')
   assert.equal(rec.sheet.scope.length, 1)
   assert.deepEqual(rec.open, ['要不要导出 Excel？'])
   const state = shapeStateBySession(dir, 'sess-1')
   assert.equal(state.hasArtifact, true)
   assert.equal(state.question, null)
+})
+
+test('⑤b 筹划状态 accepted / rejected 不被 normalize 吃回草稿；锁死状态不能再改', () => {
+  const dir = tmpDir()
+  const rejected = seedRecord(dir, 'sh-test-rej', { status: 'rejected', brief: '目标与交付物：甲' })
+  const rr = readShapeRecord(dir, 'sh-test-rej')
+  assert.equal(rr.record.status, 'rejected')
+  assert.equal(rr.record.brief, '目标与交付物：甲')
+  const blocked = askShape(dir, 'sess-1', { question: '还能问吗？', options: [{ key: 'A', title: '甲' }, { key: 'B', title: '乙' }] })
+  assert.equal(blocked.ok, false)
+  assert.match(blocked.error, /不能再改/)
+  const accepted = normalizeShapeRecord({ ...rejected, id: 'sh-test-acc', status: 'accepted' }, 'sh-test-acc')
+  assert.equal(accepted.status, 'accepted')
+  const done = finalizeShape(dir, 'sess-1', fullFinal())
+  assert.equal(done.ok, false, '已判否的筹划不能再出稿')
 })
 
 test('⑥ 绑定是会话级的：按 sessionId 找记录；换一个会话找不到', () => {
