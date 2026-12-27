@@ -1,3 +1,9 @@
+# 0.8.5（2026-12-27）· 兼容登记 DSH 0.4.0-rc.1 + 筹划简报与判否锁
+
+- `dsh.compatibility.dshReleases` 补记 `0.4.0-rc.1: compatible`（`engines.dsh` 仍只有下限，不设上界）；在真机 DSH 0.4.0-rc.1 上复核插件加载、`fangcun_*` 工具、派单开会话与筹划 `fangcun_shape_ask` 可用，未发现接口失败点。
+- 收进未发布的筹划改动：`fangcun_shape_finalize` 必填 `brief`（开工简报，≤800 字）；`accepted` / `rejected` 也锁死，不能再摆题或改稿。
+- `npm test` 299 / 0。
+
 # 0.8.4（2026-12-26）· 筹划会话续开 + 同筹划再次派单复用原会话
 
 - 筹划 / 规划冷会话恢复补齐当前模型 `agentOptions` 与会话预设 `setup`（`resumeAgentWithSetup`），修复 DSH 重启或会话冷却后点选项叫不醒、没有可用工具的问题。

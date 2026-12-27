@@ -52,6 +52,15 @@ test('① package.json 不设 DSH 上界 —— 否则升级后插件被静默�
   assert.match(pkg.engines.dsh, /0\.2\.1/)
 })
 
+test('①b 已登记的 DSH 版本包含当前实测的 0.4.0-rc.1', () => {
+  // 纯记录表，不参与加载判定；但缺一行时方寸插件页会报“没登记当前 DSH”。
+  const rel = pkg.dsh && pkg.dsh.compatibility && pkg.dsh.compatibility.dshReleases
+    ? pkg.dsh.compatibility.dshReleases['0.4.0-rc.1']
+    : undefined
+  assert.match(String(rel || ''), /^(compatible|verified)$/,
+    'dsh.compatibility.dshReleases 要登记 0.4.0-rc.1（现在是 ' + JSON.stringify(rel) + '）')
+})
+
 test('② 全能力宿主：无警告，summary 说正常', () => {
   const r = checkHost(fullHost())
   assert.deepEqual(r.warnings, [])
